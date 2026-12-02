@@ -4,6 +4,9 @@ All notable changes to TrailBridge VR are documented here.
 
 ## 0.2.5 — 2026-12-02
 
+- Before each launch the app copies the Mac's own Arial into the environment's Windows Fonts
+  folder, where a style is missing. Unity games read that font from the folder, so VTOL VR showed
+  its settings and several menus without labels. Arial is not distributed with TrailBridge VR.
 - Add Steam Game lists two more games as verified in the headset, and the README lists them too:
   Arizona Sunshine® VR 2 and Arizona Sunshine® VR Remake.
 - Setup downloads Wine 11.10 again. Its archive was renamed on the Wine builds' release page, so
