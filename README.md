@@ -23,7 +23,7 @@
   <img alt="Wine 11.10" src="https://img.shields.io/badge/Wine-11.10-6e7681?labelColor=1b1b1f">
   <img alt="DXMT 0.80 fork" src="https://img.shields.io/badge/DXMT-0.80%20fork-6e7681?labelColor=1b1b1f">
   <img alt="ALVR client 20.14.1" src="https://img.shields.io/badge/ALVR%20client-20.14.1-6e7681?labelColor=1b1b1f">
-  <a href="https://www.virustotal.com/gui/file/d8459e50ab2dd4d6a3d39617452d868a1d1b889d0240e8fc286a739935f09786"><img alt="VirusTotal: no security vendor flagged the 0.2.4 DMG" src="https://img.shields.io/badge/VirusTotal-clean-2ea44f?labelColor=1b1b1f"></a>
+  <a href="https://www.virustotal.com/gui/file/d84c60a143290f524a33a7acab96895f7761fefb5544e0f9d2c44e7b04bf3349"><img alt="VirusTotal: no security vendor flagged the 0.2.5 DMG" src="https://img.shields.io/badge/VirusTotal-clean-2ea44f?labelColor=1b1b1f"></a>
   <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?labelColor=1b1b1f"></a>
 </p>
 
@@ -125,7 +125,7 @@ VR does not promise stable operation on them. Other games may work but are not v
 
 1. Download `TrailBridge-VR-<version>-macos-arm64.dmg` from
    [Releases](https://github.com/abgitdev/TrailBridge-VR/releases/latest). Each release lists
-   the file's SHA-256 and a VirusTotal report ([0.2.4](https://www.virustotal.com/gui/file/d8459e50ab2dd4d6a3d39617452d868a1d1b889d0240e8fc286a739935f09786): no security vendor flagged it).
+   the file's SHA-256 and a VirusTotal report ([0.2.5](https://www.virustotal.com/gui/file/d84c60a143290f524a33a7acab96895f7761fefb5544e0f9d2c44e7b04bf3349): no security vendor flagged it).
 2. Optionally check the file: `shasum -a 256 ~/Downloads/TrailBridge-VR-*.dmg` must print the
    published SHA-256.
 3. Open the DMG and drag **TrailBridge VR** to **Applications**.
