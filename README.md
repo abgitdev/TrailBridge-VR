@@ -6,6 +6,7 @@
   <a href="https://github.com/abgitdev/TrailBridge-VR/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/abgitdev/TrailBridge-VR?label=release&labelColor=1b1b1f&color=ff5a1f"></a>
   <a href="https://github.com/abgitdev/TrailBridge-VR/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/abgitdev/TrailBridge-VR/total?label=downloads&labelColor=1b1b1f&color=ff7a1a"></a>
   <a href="https://github.com/abgitdev/TrailBridge-VR/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/abgitdev/TrailBridge-VR/ci.yml?branch=main&label=CI&labelColor=1b1b1f"></a>
+  <a href="https://github.com/abgitdev/TrailBridge-VR/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/abgitdev/TrailBridge-VR/ci.yml?branch=main&label=build&labelColor=1b1b1f"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?labelColor=1b1b1f"></a>
   <img alt="Free, no subscriptions" src="https://img.shields.io/badge/price-free%2C%20no%20subscriptions-2ea44f?labelColor=1b1b1f">
 </p>
