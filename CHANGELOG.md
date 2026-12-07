@@ -2,7 +2,7 @@
 
 All notable changes to TrailBridge VR are documented here.
 
-## Unreleased
+## 0.2.6 — 2026-12-07
 
 - Add Steam Game lists five more games as verified in the headset, and the README lists them too:
   Gun Club VR, Cooking Simulator VR, Cave Crave VR, DIG VR and FlatOut 4: Total Insanity VR.
