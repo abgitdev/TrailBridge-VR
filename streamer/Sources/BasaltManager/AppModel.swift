@@ -178,6 +178,7 @@ final class BasaltAppModel: ObservableObject {
         }
     }
     @Published var isBusy = false
+    @Published private(set) var preparingBottleName: String?
     /// The Wine download the Setup page offers, while it runs or has failed.
     @Published private(set) var wineInstall = WineInstallState.idle
     /// The sheet that says what the download is before it starts.
@@ -679,11 +680,12 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func prepareBottle(_ name: String) async {
+        guard preparingBottleName == nil else { return }
+        preparingBottleName = name
+        defer { preparingBottleName = nil }
         let manager = manager
         await runBottleTask {
-            _ = try manager.installDXMT(in: name)
-            _ = try manager.installRuntime(in: name)
-            _ = try manager.verify(name)
+            _ = try manager.prepareForVR(name)
         }
     }
 
@@ -2080,9 +2082,11 @@ final class BasaltAppModel: ObservableObject {
         do {
             try await Task.detached(operation: operation).value
             await refresh()
+            isBusy = false
             return true
         } catch {
-            present(error)
+            alertMessage = await dataFolderHasGone()
+                ? L10n.string(.dataFolderDiskNotConnected) : error.localizedDescription
             isBusy = false
             return false
         }

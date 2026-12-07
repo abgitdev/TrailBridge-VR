@@ -2,6 +2,16 @@
 
 All notable changes to TrailBridge VR are documented here.
 
+## Unreleased
+
+- While Add Steam Game prepares an environment, the Bottles page shows it as being prepared and no
+  longer offers Prepare for it, so a second Prepare cannot start alongside the first.
+- A Wine command that does not finish within five minutes stops Prepare with an error, where
+  Prepare used to wait without end.
+- An environment is shown as ready only after Prepare has checked it. One whose check failed keeps
+  the Prepare button.
+- A failed Create or Prepare is reported in Add Steam Game itself while the wizard is open.
+
 ## 0.2.5 — 2026-12-02
 
 - Before each launch the app copies the Mac's own Arial into the environment's Windows Fonts

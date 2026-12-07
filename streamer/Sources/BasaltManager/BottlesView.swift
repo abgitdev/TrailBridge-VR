@@ -84,7 +84,8 @@ private struct BottleRow: View {
     @ObservedObject var model: BasaltAppModel
     let onImport: () -> Void
     @State private var confirmingDeletion = false
-    @State private var preparingBottleID: String?
+
+    private var isPreparing: Bool { model.preparingBottleName == bottle.name }
 
     private var hasSteam: Bool {
         SteamInstallation.executable(in: bottle.prefix) != nil
@@ -123,7 +124,7 @@ private struct BottleRow: View {
             }
             FlowLayout(spacing: 8) {
                 if let managed = bottle.managed {
-                    if preparingBottleID == bottle.id {
+                    if isPreparing {
                         Chip(text: L(.environmentPreparing), kind: .progress)
                     } else {
                         Chip(text: managed.dxmtInstalled ? L(.environmentGraphicsReady) : L(.environmentGraphicsMissing),
@@ -131,14 +132,14 @@ private struct BottleRow: View {
                         Chip(text: managed.runtimeInstalled ? L(.environmentVRReady) : L(.environmentVRMissing),
                              kind: managed.runtimeInstalled ? .success : .unverified)
                     }
-                    if !bottle.isReadyForVR && preparingBottleID != bottle.id {
+                    if !bottle.isReadyForVR && !isPreparing {
                         Text(L(.environmentPrepareHint))
                             .font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
                         Button(L(.environmentPrepare)) {
-                            preparingBottleID = bottle.id
                             Task { await model.prepareBottle(bottle.name) }
                         }
-                        .buttonStyle(TBQuietButtonStyle()).disabled(model.isBusy || isImportTarget)
+                        .buttonStyle(TBQuietButtonStyle())
+                        .disabled(model.isBusy || model.preparingBottleName != nil || isImportTarget)
                     }
                 } else {
                     Chip(text: bottle.origin.label, kind: .neutral)
@@ -164,9 +165,6 @@ private struct BottleRow: View {
             .font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .onChange(of: model.isBusy) { _, busy in
-            if !busy { preparingBottleID = nil }
-        }
         .confirmationDialog(L(.environmentDeleteQuestion, bottle.name), isPresented: $confirmingDeletion, titleVisibility: .visible) {
             Button(L(.environmentDelete), role: .destructive) { Task { await model.deleteBottle(bottle.name) } }
             Button(L(.commonCancel), role: .cancel) {}

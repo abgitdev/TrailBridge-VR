@@ -1098,6 +1098,22 @@ public final class BottleManager: @unchecked Sendable {
         }
     }
 
+    public static let prepareCommandTimeout: TimeInterval = 300
+    @TaskLocal private static var commandTimeout: TimeInterval?
+
+    public func prepareForVR(_ name: String) throws -> ManagedBottle {
+        try Self.$commandTimeout.withValue(Self.prepareCommandTimeout) {
+            _ = try installDXMT(in: name)
+            var bottle = try installRuntime(in: name, alwaysRegister: true, recordsInstallation: false)
+            try verifyInstallation(of: bottle)
+            if !bottle.runtimeInstalled {
+                bottle.runtimeInstalled = true
+                try saveBottle(bottle)
+            }
+            return bottle
+        }
+    }
+
     public func installRuntime(in name: String) throws -> ManagedBottle {
         try installRuntime(in: name, alwaysRegister: true)
     }
@@ -1171,7 +1187,8 @@ public final class BottleManager: @unchecked Sendable {
         return active.caseInsensitiveCompare(Self.runtimeManifestWindowsPath) == .orderedSame
     }
 
-    private func installRuntime(in name: String, alwaysRegister: Bool) throws -> ManagedBottle {
+    private func installRuntime(in name: String, alwaysRegister: Bool,
+                                recordsInstallation: Bool = true) throws -> ManagedBottle {
         var bottle = try loadBottle(name)
         let buildBin = repoRoot.appendingPathComponent("runtime/build/bin")
         let sourceDLL = buildBin.appendingPathComponent("basalt_openxr.dll")
@@ -1201,7 +1218,7 @@ public final class BottleManager: @unchecked Sendable {
                 throw BottleToolError("OpenXR registration failed: \(registry.trimmedOutput)")
             }
         }
-        if !bottle.runtimeInstalled {
+        if recordsInstallation, !bottle.runtimeInstalled {
             bottle.runtimeInstalled = true
             try saveBottle(bottle)
         }
@@ -1214,6 +1231,12 @@ public final class BottleManager: @unchecked Sendable {
             throw BottleToolError(
                 "Bottle '\(name)' is incomplete (DXMT=\(bottle.dxmtInstalled), runtime=\(bottle.runtimeInstalled))")
         }
+        try verifyInstallation(of: bottle)
+        return "PASS: \(name) has an isolated Basalt DXMT engine, registered OpenXR runtime, and working loader"
+    }
+
+    private func verifyInstallation(of bottle: ManagedBottle) throws {
+        let name = bottle.name
         let prefix = URL(fileURLWithPath: bottle.prefixPath)
         let expected = [
             prefix.appendingPathComponent("drive_c/basalt/runtime/basalt_openxr.dll"),
@@ -1252,7 +1275,6 @@ public final class BottleManager: @unchecked Sendable {
             throw BottleToolError(
                 "OpenXR loader smoke failed in '\(name)': \(smoke.trimmedOutput)")
         }
-        return "PASS: \(name) has an isolated Basalt DXMT engine, registered OpenXR runtime, and working loader"
     }
 
     public func saveProfile(_ profile: LaunchProfile) throws {
@@ -2378,6 +2400,11 @@ public final class BottleManager: @unchecked Sendable {
         environment["WINEDEBUG"] = environment["WINEDEBUG"] ?? "-all"
         guard fileManager.isExecutableFile(atPath: executable.path) else {
             throw BottleToolError("Bottle executable is missing: \(executable.path)")
+        }
+        if let timeout = Self.commandTimeout {
+            return try runner.run(
+                executable: executable, arguments: arguments,
+                environment: environment, currentDirectory: currentDirectory, timeout: timeout)
         }
         return try runner.run(
             executable: executable, arguments: arguments,

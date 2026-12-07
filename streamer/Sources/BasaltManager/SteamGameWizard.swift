@@ -17,7 +17,7 @@ extension BasaltAppModel {
         facts.chosen = steamWizardEntry != nil
         guard let disk = steamWizardDisk, let bottle = disk.bottle else { return facts }
         facts.bottleExists = true
-        facts.prepared = bottle.isReadyForVR
+        facts.prepared = bottle.isReadyForVR && preparingBottleName != bottle.name
         facts.steamExists = SteamInstallation.executable(in: bottle.prefix) != nil
         facts.bootstrapReady = steamBootstrapReady[bottle.id] == true
         let activity = steamSetupActivities[bottle.id]
@@ -72,7 +72,7 @@ extension BasaltAppModel {
         steamWizardError = nil
         alertMessage = nil
         await operation()
-        if let detail = alertMessage {
+        if steamWizardPresented, let detail = alertMessage {
             if steamWizardError == nil { steamWizardError = SteamWizardCopy.failure(lead, detail: detail) }
             alertMessage = nil
         }
@@ -295,7 +295,8 @@ struct SteamGameWizard: View {
     private var step: SteamWizardStep { model.steamWizardFacts.nextStep }
     private var bottle: DiscoveredBottle? { model.steamWizardDisk?.bottle }
     private var blocked: Bool {
-        model.isBusy || model.steamWizardWorking || model.steamSetupActivities.values.contains(.openingSignIn)
+        model.isBusy || model.steamWizardWorking || model.preparingBottleName != nil
+            || model.steamSetupActivities.values.contains(.openingSignIn)
             || !model.steamRestarting.isEmpty || !model.steamClosing.isEmpty || model.wineStopping
     }
     private var canStart: Bool { !blocked && !model.sessionState.isActive }
@@ -409,7 +410,7 @@ struct SteamGameWizard: View {
     }
 
     private var working: Bool {
-        if model.steamWizardWorking || model.isBusy { return true }
+        if model.steamWizardWorking || model.isBusy || model.preparingBottleName != nil { return true }
         guard let bottle, let activity = model.steamSetupActivities[bottle.id] else { return false }
         return [.installer, .updating, .openingSignIn].contains(activity)
     }
