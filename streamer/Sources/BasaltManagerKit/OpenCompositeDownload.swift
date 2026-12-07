@@ -27,9 +27,13 @@ public enum OpenCompositeDownload {
         .x86: "096095dc592d606d7e085cc5780fac342d4a84174acb0d55a56f40b70e080a18",
     ]
 
+    public static let trailBridgeBuildSHA256: [OpenCompositeArchitecture: String] = [
+        .x64: "a1e7e06d3a40189de37a21b1e4d6a4ec516bfc2d30abb4c48ad8fcd1f6837954",
+    ]
+
     public static func isTested(_ data: Data, architecture: OpenCompositeArchitecture) -> Bool {
-        OpenCompositeArtifact(file: URL(fileURLWithPath: "/"), data: data).sha256
-            == testedSHA256[architecture]
+        let hash = OpenCompositeArtifact(file: URL(fileURLWithPath: "/"), data: data).sha256
+        return hash == testedSHA256[architecture] || hash == trailBridgeBuildSHA256[architecture]
     }
 
     public static func cacheFile(architecture: OpenCompositeArchitecture, dataRoot: URL) -> URL {
