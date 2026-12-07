@@ -1,12 +1,40 @@
 #include "runtime.hpp"
 
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "control.hpp"
 
 namespace {
 
 constexpr uint32_t kViewCount = 2;
+
+void setSystemName(char (&name)[XR_MAX_SYSTEM_NAME_SIZE]) {
+    constexpr wchar_t variable[] = L"BASALT_OPENXR_SYSTEM_NAME";
+    constexpr char defaultName[] = "BasaltVR ALVR HMD prototype";
+    std::memset(name, 0, sizeof(name));
+    const DWORD capacity = GetEnvironmentVariableW(variable, nullptr, 0);
+    if (capacity > 1) {
+        const std::unique_ptr<wchar_t[]> value(new (std::nothrow) wchar_t[capacity]);
+        if (value) {
+            const DWORD length = GetEnvironmentVariableW(variable, value.get(), capacity);
+            if (length > 0 && length < capacity) {
+                int chars = static_cast<int>(length < sizeof(name) ? length : sizeof(name) - 1);
+                while (chars > 0) {
+                    const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+                        value.get(), chars, name, sizeof(name) - 1, nullptr, nullptr);
+                    if (bytes > 0) {
+                        name[bytes] = '\0';
+                        return;
+                    }
+                    --chars;
+                }
+            }
+        }
+    }
+    std::strncpy(name, defaultName, sizeof(name) - 1);
+}
 
 XrResult validateSystemQuery(
     XrInstance instance,
@@ -66,8 +94,7 @@ XrResult XRAPI_CALL getSystemProperties(
 
     properties->systemId = kSystemId;
     properties->vendorId = 0;
-    std::strncpy(properties->systemName, "BasaltVR ALVR HMD prototype", XR_MAX_SYSTEM_NAME_SIZE - 1);
-    properties->systemName[XR_MAX_SYSTEM_NAME_SIZE - 1] = '\0';
+    setSystemName(properties->systemName);
     properties->graphicsProperties.maxSwapchainImageWidth = kMaxSwapchainWidth;
     properties->graphicsProperties.maxSwapchainImageHeight = kMaxSwapchainHeight;
     properties->graphicsProperties.maxLayerCount = XR_MIN_COMPOSITION_LAYERS_SUPPORTED;

@@ -526,6 +526,30 @@ int main(int argc, char** argv) {
     check(getSystemProperties(instance, systemId + 1, &badSystemProperties) == XR_ERROR_SYSTEM_INVALID,
           "system properties reject an unknown system ID");
 
+    constexpr wchar_t systemNameVariable[] = L"BASALT_OPENXR_SYSTEM_NAME";
+    SetEnvironmentVariableW(systemNameVariable, nullptr);
+    XrSystemProperties systemProperties{};
+    systemProperties.type = XR_TYPE_SYSTEM_PROPERTIES;
+    check(getSystemProperties(instance, systemId, &systemProperties) == XR_SUCCESS &&
+              std::strcmp(systemProperties.systemName, "BasaltVR ALVR HMD prototype") == 0,
+          "system properties report the default system name");
+    check(SetEnvironmentVariableW(systemNameVariable, L"Oculus Miramar") &&
+              getSystemProperties(instance, systemId, &systemProperties) == XR_SUCCESS &&
+              std::strcmp(systemProperties.systemName, "Oculus Miramar") == 0,
+          "system properties report the system name override");
+    wchar_t longSystemName[XR_MAX_SYSTEM_NAME_SIZE + 1]{};
+    for (int index = 0; index < XR_MAX_SYSTEM_NAME_SIZE - 2; ++index) {
+        longSystemName[index] = L'm';
+    }
+    longSystemName[XR_MAX_SYSTEM_NAME_SIZE - 2] = L'\u00e9';
+    longSystemName[XR_MAX_SYSTEM_NAME_SIZE - 1] = L'm';
+    check(SetEnvironmentVariableW(systemNameVariable, longSystemName) &&
+              getSystemProperties(instance, systemId, &systemProperties) == XR_SUCCESS &&
+              std::strlen(systemProperties.systemName) == XR_MAX_SYSTEM_NAME_SIZE - 2 &&
+              std::strspn(systemProperties.systemName, "m") == XR_MAX_SYSTEM_NAME_SIZE - 2,
+          "system name truncation preserves complete UTF-8 characters");
+    SetEnvironmentVariableW(systemNameVariable, nullptr);
+
     PFN_xrVoidFunction viewConfigurationsVoid = nullptr;
     runtimeRequest.getInstanceProcAddr(instance, "xrEnumerateViewConfigurations", &viewConfigurationsVoid);
     auto enumerateViewConfigurations =

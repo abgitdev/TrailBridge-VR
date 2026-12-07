@@ -99,6 +99,57 @@ XrSpace referenceSpace(XrReferenceSpaceType type) {
     require(basalt::createReferenceSpace(session, &info, &space) == XR_SUCCESS, "reference space");
     return space;
 }
+
+void expectSessionState(XrSessionState expected) {
+    XrEventDataBuffer event{};
+    event.type = XR_TYPE_EVENT_DATA_BUFFER;
+    require(basalt::pollEvent(instance, &event) == XR_SUCCESS &&
+                event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED,
+            "session state event delivered");
+    const auto* change = reinterpret_cast<const XrEventDataSessionStateChanged*>(&event);
+    require(change->session == session && change->state == expected, "session state event order");
+}
+
+void expectNoEvent() {
+    XrEventDataBuffer event{};
+    event.type = XR_TYPE_EVENT_DATA_BUFFER;
+    require(basalt::pollEvent(instance, &event) == XR_EVENT_UNAVAILABLE, "event queue is empty");
+}
+
+void checkEarlyFocus(bool enabled, bool connectBeforeBegin) {
+    using namespace basalt;
+    require(SetEnvironmentVariableA("BASALT_OPENXR_EARLY_FOCUS", enabled ? "1" : nullptr),
+            "configure early focus");
+    initializeSessionLifecycle(instance, session);
+    expectSessionState(XR_SESSION_STATE_IDLE);
+    expectSessionState(XR_SESSION_STATE_READY);
+    if (connectBeforeBegin) {
+        controlTestConnect(session);
+        require(controlActive(session), "streamer control active");
+        expectNoEvent();
+    }
+
+    XrSessionBeginInfo start{};
+    start.type = XR_TYPE_SESSION_BEGIN_INFO;
+    start.primaryViewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    require(beginSession(session, &start) == XR_SUCCESS, "begin session");
+    require(isSessionFocused(session) == (enabled && connectBeforeBegin),
+            "immediate focus requires early focus and active control");
+    if (!connectBeforeBegin) {
+        expectNoEvent();
+        controlTestConnect(session);
+        require(controlActive(session), "streamer control became active");
+    }
+    if (enabled) {
+        expectSessionState(XR_SESSION_STATE_SYNCHRONIZED);
+        expectSessionState(XR_SESSION_STATE_VISIBLE);
+        expectSessionState(XR_SESSION_STATE_FOCUSED);
+    }
+    expectNoEvent();
+    controlSessionDestroyed(session);
+    invalidateSessionLifecycle(session);
+}
+
 }
 
 // Stand-ins for the parts of the runtime this test does not link.
@@ -120,6 +171,10 @@ bool getActionPoseSource(XrSession, XrAction, XrPath, uint32_t*, bool*) { return
 int main(int argc, char** argv) {
     using namespace basalt;
     require(argc == 2, "trace path argument");
+    checkEarlyFocus(true, true);
+    checkEarlyFocus(true, false);
+    checkEarlyFocus(false, true);
+    std::puts("PASS: early focus state order, connection gating and default state behavior");
     DeleteFileA(argv[1]);
     SetEnvironmentVariableA("BASALT_FRAME_TRACE", argv[1]);
     frameTraceStart();

@@ -11,6 +11,7 @@
 #include <new>
 
 #include "control.hpp"
+#include "diagnostics.hpp"
 #include "frame_period.hpp"
 #include "frame_trace.hpp"
 
@@ -32,6 +33,7 @@ XrInstance gLifecycleInstance = XR_NULL_HANDLE;
 XrSession gLifecycleSession = XR_NULL_HANDLE;
 XrSessionState gSessionState = XR_SESSION_STATE_UNKNOWN;
 bool gSessionRunning = false;
+bool gEarlyFocus = false;
 bool gWaitToken = false;
 bool gFrameBegun = false;
 // The predictedDisplayTime of the frame that holds the wait token, and of the
@@ -534,10 +536,12 @@ namespace basalt {
 
 void initializeSessionLifecycle(XrInstance instance, XrSession session) {
     const XrDuration displayPeriod = controlConfiguredDisplayPeriod();
+    const bool earlyFocus = diagnosticSwitchEnabled("BASALT_OPENXR_EARLY_FOCUS");
     AcquireSRWLockExclusive(&gLifecycleLock);
     gLifecycleInstance = instance;
     gLifecycleSession = session;
     gDisplayPeriod = displayPeriod;
+    gEarlyFocus = earlyFocus;
     gSessionRunning = false;
     gSessionState = XR_SESSION_STATE_UNKNOWN;
     gLastEventTime = 0;
@@ -561,6 +565,18 @@ void invalidateSessionLifecycle(XrSession session) {
     ReleaseSRWLockExclusive(&gLifecycleLock);
 }
 
+static void queueEarlyFocusLocked() {
+    if (gEarlyFocus && gSessionRunning &&
+        (gSessionState == XR_SESSION_STATE_READY || gSessionState == XR_SESSION_STATE_SYNCHRONIZED) &&
+        controlActive(gLifecycleSession)) {
+        if (gSessionState == XR_SESSION_STATE_READY) {
+            queueStateLocked(XR_SESSION_STATE_SYNCHRONIZED);
+        }
+        queueStateLocked(XR_SESSION_STATE_VISIBLE);
+        queueStateLocked(XR_SESSION_STATE_FOCUSED);
+    }
+}
+
 XrResult XRAPI_CALL pollEvent(
     XrInstance instance,
     XrEventDataBuffer* eventData) {
@@ -572,12 +588,18 @@ XrResult XRAPI_CALL pollEvent(
     }
 
     AcquireSRWLockExclusive(&gLifecycleLock);
+    if (instance == gLifecycleInstance) {
+        queueEarlyFocusLocked();
+    }
     if (instance != gLifecycleInstance ||
         (gEventCount == 0 && gLostEventCount == 0)) {
         ReleaseSRWLockExclusive(&gLifecycleLock);
         return XR_EVENT_UNAVAILABLE;
     }
 
+    if (callLogEnabled()) {
+        std::fprintf(stderr, "Basalt OpenXR: xrPollEvent enter\n");
+    }
     XrEventDataBuffer event{};
     if (gLostEventCount > 0) {
         auto* lost = reinterpret_cast<XrEventDataEventsLost*>(&event);
@@ -627,6 +649,7 @@ XrResult XRAPI_CALL beginSession(
 
     gSessionRunning = true;
     resetFrameStateLocked();
+    queueEarlyFocusLocked();
     ReleaseSRWLockExclusive(&gLifecycleLock);
     return XR_SUCCESS;
 }

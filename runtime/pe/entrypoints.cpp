@@ -1,8 +1,11 @@
 #include "runtime.hpp"
+#include "diagnostics.hpp"
+
+#include <cstdio>
 
 #include <openxr/openxr_loader_negotiation.h>
 
-extern "C" XRAPI_ATTR XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
+static XrResult negotiateLoaderRuntimeInterface(
     const XrNegotiateLoaderInfo* loaderInfo,
     XrNegotiateRuntimeRequest* runtimeRequest) {
     if (loaderInfo == nullptr || runtimeRequest == nullptr) {
@@ -41,4 +44,18 @@ extern "C" XRAPI_ATTR XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
     runtimeRequest->runtimeApiVersion = basalt::kRuntimeApiVersion;
     runtimeRequest->getInstanceProcAddr = basalt::getInstanceProcAddr;
     return XR_SUCCESS;
+}
+
+extern "C" XRAPI_ATTR XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
+    const XrNegotiateLoaderInfo* loaderInfo,
+    XrNegotiateRuntimeRequest* runtimeRequest) {
+    const bool log = basalt::callLogEnabled();
+    if (log) {
+        std::fprintf(stderr, "Basalt OpenXR: xrNegotiateLoaderRuntimeInterface enter\n");
+    }
+    const XrResult result = negotiateLoaderRuntimeInterface(loaderInfo, runtimeRequest);
+    if (log) {
+        std::fprintf(stderr, "Basalt OpenXR: xrNegotiateLoaderRuntimeInterface result=%d\n", result);
+    }
+    return result;
 }

@@ -1,6 +1,7 @@
 // Declares XR_KHR_win32_convert_performance_counter_time in this file only.
 #define XR_USE_PLATFORM_WIN32
 #include "runtime.hpp"
+#include "diagnostics.hpp"
 #include "frame_trace.hpp"
 
 #include <windows.h>
@@ -11,6 +12,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
+#include <string>
+#include <unordered_set>
 
 namespace {
 
@@ -422,6 +426,87 @@ XrResult XRAPI_CALL basaltConvertTimeToWin32PerformanceCounter(
     return XR_SUCCESS;
 }
 
+enum class CallLog { Setup, Details, Sample, Event, Errors };
+
+void logCallDetails(const XrInstanceCreateInfo* info, XrInstance*) {
+    if (info == nullptr || info->type != XR_TYPE_INSTANCE_CREATE_INFO) {
+        return;
+    }
+    std::fprintf(stderr, "Basalt OpenXR: xrCreateInstance application='%.*s' engine='%.*s' extensions=%u\n",
+        XR_MAX_APPLICATION_NAME_SIZE, info->applicationInfo.applicationName,
+        XR_MAX_ENGINE_NAME_SIZE, info->applicationInfo.engineName, info->enabledExtensionCount);
+    if (info->enabledExtensionNames != nullptr) {
+        for (uint32_t index = 0; index < info->enabledExtensionCount; ++index) {
+            const char* name = info->enabledExtensionNames[index];
+            std::fprintf(stderr, "Basalt OpenXR: xrCreateInstance extension[%u]='%.*s'\n",
+                index, XR_MAX_EXTENSION_NAME_SIZE, name != nullptr ? name : "(null)");
+        }
+    }
+}
+
+void logCallDetails(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain*) {
+    if (info == nullptr || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO) {
+        return;
+    }
+    std::fprintf(stderr,
+        "Basalt OpenXR: xrCreateSwapchain format=%lld size=%ux%u arraySize=%u sampleCount=%u usage=0x%llx\n",
+        static_cast<long long>(info->format), info->width, info->height, info->arraySize,
+        info->sampleCount, static_cast<unsigned long long>(info->usageFlags));
+}
+
+void logEventDelivery(XrInstance, const XrEventDataBuffer* event) {
+    if (event->type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+        const auto* state = reinterpret_cast<const XrEventDataSessionStateChanged*>(event);
+        std::fprintf(stderr, "Basalt OpenXR: xrPollEvent type=%d state=%d session=%p\n",
+            event->type, state->state, static_cast<void*>(state->session));
+    } else {
+        std::fprintf(stderr, "Basalt OpenXR: xrPollEvent type=%d\n", event->type);
+    }
+}
+
+void logProcLookup(const char* name, XrResult result) {
+    static std::mutex lock;
+    static std::unordered_set<std::string> supportedNames;
+    std::lock_guard<std::mutex> guard(lock);
+    const char* lookupName = name != nullptr ? name : "(null)";
+    if (XR_FAILED(result) || supportedNames.emplace(lookupName).second) {
+        std::fprintf(stderr, "Basalt OpenXR: xrGetInstanceProcAddr '%s' %s result=%d\n",
+            lookupName, XR_SUCCEEDED(result) ? "supported" : "unsupported", result);
+    }
+}
+
+template <CallLog policy, auto function, typename Name, typename... Args>
+XrResult traceCall(Name command, Args... args) {
+    bool log = policy == CallLog::Setup || policy == CallLog::Details;
+    if constexpr (policy == CallLog::Sample) {
+        static std::atomic<uint64_t> calls{0};
+        const uint64_t call = calls.fetch_add(1, std::memory_order_relaxed) + 1;
+        log = call <= 3 || call % 300 == 0;
+    }
+    if (log) {
+        std::fprintf(stderr, "Basalt OpenXR: %s enter\n", command());
+    }
+    if constexpr (policy == CallLog::Details) {
+        logCallDetails(args...);
+    }
+    const XrResult result = function(args...);
+    if constexpr (policy == CallLog::Event) {
+        if (result == XR_SUCCESS) {
+            logEventDelivery(args...);
+            log = true;
+        }
+    }
+    if (log || XR_FAILED(result)) {
+        std::fprintf(stderr, "Basalt OpenXR: %s result=%d\n", command(), result);
+    }
+    return result;
+}
+
+#define BASALT_PROC(name, function, mode)                                                         \
+    asVoidFunction(basalt::callLogEnabled() ? static_cast<decltype(&function)>([](auto... args) { \
+        return traceCall<CallLog::mode, function>([] { return name; }, args...);                   \
+    }) : &function)
+
 template <typename Function>
 PFN_xrVoidFunction asVoidFunction(Function function) {
     return reinterpret_cast<PFN_xrVoidFunction>(function);
@@ -461,7 +546,7 @@ bool isDisplayRefreshRateExtensionEnabled(XrInstance instance) {
     return enabled;
 }
 
-XrResult XRAPI_CALL getInstanceProcAddr(
+static XrResult lookupInstanceProcAddr(
     XrInstance instance,
     const char* name,
     PFN_xrVoidFunction* function) {
@@ -476,131 +561,131 @@ XrResult XRAPI_CALL getInstanceProcAddr(
     if (std::strcmp(name, "xrGetInstanceProcAddr") == 0) {
         *function = asVoidFunction(getInstanceProcAddr);
     } else if (std::strcmp(name, "xrEnumerateInstanceExtensionProperties") == 0) {
-        *function = asVoidFunction(basaltEnumerateInstanceExtensionProperties);
+        *function = BASALT_PROC("xrEnumerateInstanceExtensionProperties", basaltEnumerateInstanceExtensionProperties, Setup);
     } else if (std::strcmp(name, "xrEnumerateApiLayerProperties") == 0) {
-        *function = asVoidFunction(basaltEnumerateApiLayerProperties);
+        *function = BASALT_PROC("xrEnumerateApiLayerProperties", basaltEnumerateApiLayerProperties, Setup);
     } else if (std::strcmp(name, "xrCreateInstance") == 0) {
-        *function = asVoidFunction(basaltCreateInstance);
+        *function = BASALT_PROC("xrCreateInstance", basaltCreateInstance, Details);
     } else if (std::strcmp(name, "xrDestroyInstance") == 0) {
-        *function = asVoidFunction(basaltDestroyInstance);
+        *function = BASALT_PROC("xrDestroyInstance", basaltDestroyInstance, Setup);
     } else if (std::strcmp(name, "xrGetInstanceProperties") == 0) {
-        *function = asVoidFunction(basaltGetInstanceProperties);
+        *function = BASALT_PROC("xrGetInstanceProperties", basaltGetInstanceProperties, Setup);
     } else if (std::strcmp(name, "xrResultToString") == 0) {
-        *function = asVoidFunction(basaltResultToString);
+        *function = BASALT_PROC("xrResultToString", basaltResultToString, Errors);
     } else if (std::strcmp(name, "xrStructureTypeToString") == 0) {
-        *function = asVoidFunction(basaltStructureTypeToString);
+        *function = BASALT_PROC("xrStructureTypeToString", basaltStructureTypeToString, Errors);
     } else if (std::strcmp(name, "xrStringToPath") == 0) {
-        *function = asVoidFunction(stringToPath);
+        *function = BASALT_PROC("xrStringToPath", stringToPath, Errors);
     } else if (std::strcmp(name, "xrPathToString") == 0) {
-        *function = asVoidFunction(pathToString);
+        *function = BASALT_PROC("xrPathToString", pathToString, Errors);
     } else if (std::strcmp(name, "xrCreateActionSet") == 0) {
-        *function = asVoidFunction(createActionSet);
+        *function = BASALT_PROC("xrCreateActionSet", createActionSet, Errors);
     } else if (std::strcmp(name, "xrDestroyActionSet") == 0) {
-        *function = asVoidFunction(destroyActionSet);
+        *function = BASALT_PROC("xrDestroyActionSet", destroyActionSet, Errors);
     } else if (std::strcmp(name, "xrCreateAction") == 0) {
-        *function = asVoidFunction(createAction);
+        *function = BASALT_PROC("xrCreateAction", createAction, Errors);
     } else if (std::strcmp(name, "xrDestroyAction") == 0) {
-        *function = asVoidFunction(destroyAction);
+        *function = BASALT_PROC("xrDestroyAction", destroyAction, Errors);
     } else if (std::strcmp(name, "xrSuggestInteractionProfileBindings") == 0) {
-        *function = asVoidFunction(suggestInteractionProfileBindings);
+        *function = BASALT_PROC("xrSuggestInteractionProfileBindings", suggestInteractionProfileBindings, Errors);
     } else if (std::strcmp(name, "xrAttachSessionActionSets") == 0) {
-        *function = asVoidFunction(attachSessionActionSets);
+        *function = BASALT_PROC("xrAttachSessionActionSets", attachSessionActionSets, Setup);
     } else if (std::strcmp(name, "xrGetCurrentInteractionProfile") == 0) {
-        *function = asVoidFunction(getCurrentInteractionProfile);
+        *function = BASALT_PROC("xrGetCurrentInteractionProfile", getCurrentInteractionProfile, Errors);
     } else if (std::strcmp(name, "xrSyncActions") == 0) {
-        *function = asVoidFunction(syncActions);
+        *function = BASALT_PROC("xrSyncActions", syncActions, Errors);
     } else if (std::strcmp(name, "xrGetActionStateBoolean") == 0) {
-        *function = asVoidFunction(getActionStateBoolean);
+        *function = BASALT_PROC("xrGetActionStateBoolean", getActionStateBoolean, Errors);
     } else if (std::strcmp(name, "xrGetActionStateFloat") == 0) {
-        *function = asVoidFunction(getActionStateFloat);
+        *function = BASALT_PROC("xrGetActionStateFloat", getActionStateFloat, Errors);
     } else if (std::strcmp(name, "xrGetActionStateVector2f") == 0) {
-        *function = asVoidFunction(getActionStateVector2f);
+        *function = BASALT_PROC("xrGetActionStateVector2f", getActionStateVector2f, Errors);
     } else if (std::strcmp(name, "xrGetActionStatePose") == 0) {
-        *function = asVoidFunction(getActionStatePose);
+        *function = BASALT_PROC("xrGetActionStatePose", getActionStatePose, Errors);
     } else if (std::strcmp(name, "xrEnumerateBoundSourcesForAction") == 0) {
-        *function = asVoidFunction(enumerateBoundSourcesForAction);
+        *function = BASALT_PROC("xrEnumerateBoundSourcesForAction", enumerateBoundSourcesForAction, Errors);
     } else if (std::strcmp(name, "xrGetInputSourceLocalizedName") == 0) {
-        *function = asVoidFunction(getInputSourceLocalizedName);
+        *function = BASALT_PROC("xrGetInputSourceLocalizedName", getInputSourceLocalizedName, Errors);
     } else if (std::strcmp(name, "xrApplyHapticFeedback") == 0) {
-        *function = asVoidFunction(applyHapticFeedback);
+        *function = BASALT_PROC("xrApplyHapticFeedback", applyHapticFeedback, Errors);
     } else if (std::strcmp(name, "xrStopHapticFeedback") == 0) {
-        *function = asVoidFunction(stopHapticFeedback);
+        *function = BASALT_PROC("xrStopHapticFeedback", stopHapticFeedback, Errors);
     } else if (std::strcmp(name, "xrCreateActionSpace") == 0) {
-        *function = asVoidFunction(createActionSpace);
+        *function = BASALT_PROC("xrCreateActionSpace", createActionSpace, Setup);
     } else if (std::strcmp(name, "xrLocateSpace") == 0) {
-        *function = asVoidFunction(locateSpace);
+        *function = BASALT_PROC("xrLocateSpace", locateSpace, Sample);
     } else if (std::strcmp(name, "xrLocateViews") == 0) {
-        *function = asVoidFunction(locateViews);
+        *function = BASALT_PROC("xrLocateViews", locateViews, Sample);
     } else if (std::strcmp(name, "xrGetReferenceSpaceBoundsRect") == 0) {
-        *function = asVoidFunction(getReferenceSpaceBoundsRect);
+        *function = BASALT_PROC("xrGetReferenceSpaceBoundsRect", getReferenceSpaceBoundsRect, Setup);
     } else if (std::strcmp(name, "xrGetSystem") == 0) {
-        *function = asVoidFunction(getSystem);
+        *function = BASALT_PROC("xrGetSystem", getSystem, Setup);
     } else if (std::strcmp(name, "xrGetSystemProperties") == 0) {
-        *function = asVoidFunction(getSystemProperties);
+        *function = BASALT_PROC("xrGetSystemProperties", getSystemProperties, Setup);
     } else if (std::strcmp(name, "xrEnumerateEnvironmentBlendModes") == 0) {
-        *function = asVoidFunction(enumerateEnvironmentBlendModes);
+        *function = BASALT_PROC("xrEnumerateEnvironmentBlendModes", enumerateEnvironmentBlendModes, Setup);
     } else if (std::strcmp(name, "xrEnumerateViewConfigurations") == 0) {
-        *function = asVoidFunction(enumerateViewConfigurations);
+        *function = BASALT_PROC("xrEnumerateViewConfigurations", enumerateViewConfigurations, Setup);
     } else if (std::strcmp(name, "xrGetViewConfigurationProperties") == 0) {
-        *function = asVoidFunction(getViewConfigurationProperties);
+        *function = BASALT_PROC("xrGetViewConfigurationProperties", getViewConfigurationProperties, Setup);
     } else if (std::strcmp(name, "xrEnumerateViewConfigurationViews") == 0) {
-        *function = asVoidFunction(enumerateViewConfigurationViews);
+        *function = BASALT_PROC("xrEnumerateViewConfigurationViews", enumerateViewConfigurationViews, Setup);
     } else if (std::strcmp(name, "xrGetD3D11GraphicsRequirementsKHR") == 0 &&
                isD3D11ExtensionEnabled(instance)) {
-        *function = asVoidFunction(getD3D11GraphicsRequirements);
+        *function = BASALT_PROC("xrGetD3D11GraphicsRequirementsKHR", getD3D11GraphicsRequirements, Setup);
     } else if (std::strcmp(name, "xrConvertWin32PerformanceCounterToTimeKHR") == 0 &&
                isPerformanceCounterExtensionEnabled(instance)) {
-        *function = asVoidFunction(basaltConvertWin32PerformanceCounterToTime);
+        *function = BASALT_PROC("xrConvertWin32PerformanceCounterToTimeKHR", basaltConvertWin32PerformanceCounterToTime, Errors);
     } else if (std::strcmp(name, "xrConvertTimeToWin32PerformanceCounterKHR") == 0 &&
                isPerformanceCounterExtensionEnabled(instance)) {
-        *function = asVoidFunction(basaltConvertTimeToWin32PerformanceCounter);
+        *function = BASALT_PROC("xrConvertTimeToWin32PerformanceCounterKHR", basaltConvertTimeToWin32PerformanceCounter, Errors);
     } else if (std::strcmp(name, "xrEnumerateDisplayRefreshRatesFB") == 0 &&
                isDisplayRefreshRateExtensionEnabled(instance)) {
-        *function = asVoidFunction(enumerateDisplayRefreshRates);
+        *function = BASALT_PROC("xrEnumerateDisplayRefreshRatesFB", enumerateDisplayRefreshRates, Setup);
     } else if (std::strcmp(name, "xrGetDisplayRefreshRateFB") == 0 &&
                isDisplayRefreshRateExtensionEnabled(instance)) {
-        *function = asVoidFunction(getDisplayRefreshRate);
+        *function = BASALT_PROC("xrGetDisplayRefreshRateFB", getDisplayRefreshRate, Setup);
     } else if (std::strcmp(name, "xrRequestDisplayRefreshRateFB") == 0 &&
                isDisplayRefreshRateExtensionEnabled(instance)) {
-        *function = asVoidFunction(requestDisplayRefreshRate);
+        *function = BASALT_PROC("xrRequestDisplayRefreshRateFB", requestDisplayRefreshRate, Setup);
     } else if (std::strcmp(name, "xrCreateSession") == 0) {
-        *function = asVoidFunction(createSession);
+        *function = BASALT_PROC("xrCreateSession", createSession, Setup);
     } else if (std::strcmp(name, "xrDestroySession") == 0) {
-        *function = asVoidFunction(destroySession);
+        *function = BASALT_PROC("xrDestroySession", destroySession, Setup);
     } else if (std::strcmp(name, "xrPollEvent") == 0) {
-        *function = asVoidFunction(pollEvent);
+        *function = BASALT_PROC("xrPollEvent", pollEvent, Event);
     } else if (std::strcmp(name, "xrBeginSession") == 0) {
-        *function = asVoidFunction(beginSession);
+        *function = BASALT_PROC("xrBeginSession", beginSession, Setup);
     } else if (std::strcmp(name, "xrEndSession") == 0) {
-        *function = asVoidFunction(endSession);
+        *function = BASALT_PROC("xrEndSession", endSession, Setup);
     } else if (std::strcmp(name, "xrRequestExitSession") == 0) {
-        *function = asVoidFunction(requestExitSession);
+        *function = BASALT_PROC("xrRequestExitSession", requestExitSession, Setup);
     } else if (std::strcmp(name, "xrWaitFrame") == 0) {
-        *function = asVoidFunction(waitFrame);
+        *function = BASALT_PROC("xrWaitFrame", waitFrame, Sample);
     } else if (std::strcmp(name, "xrBeginFrame") == 0) {
-        *function = asVoidFunction(beginFrame);
+        *function = BASALT_PROC("xrBeginFrame", beginFrame, Sample);
     } else if (std::strcmp(name, "xrEndFrame") == 0) {
-        *function = asVoidFunction(endFrame);
+        *function = BASALT_PROC("xrEndFrame", endFrame, Sample);
     } else if (std::strcmp(name, "xrEnumerateReferenceSpaces") == 0) {
-        *function = asVoidFunction(enumerateReferenceSpaces);
+        *function = BASALT_PROC("xrEnumerateReferenceSpaces", enumerateReferenceSpaces, Setup);
     } else if (std::strcmp(name, "xrCreateReferenceSpace") == 0) {
-        *function = asVoidFunction(createReferenceSpace);
+        *function = BASALT_PROC("xrCreateReferenceSpace", createReferenceSpace, Setup);
     } else if (std::strcmp(name, "xrDestroySpace") == 0) {
-        *function = asVoidFunction(destroySpace);
+        *function = BASALT_PROC("xrDestroySpace", destroySpace, Setup);
     } else if (std::strcmp(name, "xrEnumerateSwapchainFormats") == 0) {
-        *function = asVoidFunction(enumerateSwapchainFormats);
+        *function = BASALT_PROC("xrEnumerateSwapchainFormats", enumerateSwapchainFormats, Setup);
     } else if (std::strcmp(name, "xrCreateSwapchain") == 0) {
-        *function = asVoidFunction(createSwapchain);
+        *function = BASALT_PROC("xrCreateSwapchain", createSwapchain, Details);
     } else if (std::strcmp(name, "xrDestroySwapchain") == 0) {
-        *function = asVoidFunction(destroySwapchain);
+        *function = BASALT_PROC("xrDestroySwapchain", destroySwapchain, Setup);
     } else if (std::strcmp(name, "xrEnumerateSwapchainImages") == 0) {
-        *function = asVoidFunction(enumerateSwapchainImages);
+        *function = BASALT_PROC("xrEnumerateSwapchainImages", enumerateSwapchainImages, Setup);
     } else if (std::strcmp(name, "xrAcquireSwapchainImage") == 0) {
-        *function = asVoidFunction(acquireSwapchainImage);
+        *function = BASALT_PROC("xrAcquireSwapchainImage", acquireSwapchainImage, Sample);
     } else if (std::strcmp(name, "xrWaitSwapchainImage") == 0) {
-        *function = asVoidFunction(waitSwapchainImage);
+        *function = BASALT_PROC("xrWaitSwapchainImage", waitSwapchainImage, Sample);
     } else if (std::strcmp(name, "xrReleaseSwapchainImage") == 0) {
-        *function = asVoidFunction(releaseSwapchainImage);
+        *function = BASALT_PROC("xrReleaseSwapchainImage", releaseSwapchainImage, Sample);
     }
 
     const bool globalCommand = std::strcmp(name, "xrEnumerateInstanceExtensionProperties") == 0 ||
@@ -619,5 +704,18 @@ XrResult XRAPI_CALL getInstanceProcAddr(
     }
     return XR_SUCCESS;
 }
+
+XrResult XRAPI_CALL getInstanceProcAddr(
+    XrInstance instance,
+    const char* name,
+    PFN_xrVoidFunction* function) {
+    const XrResult result = lookupInstanceProcAddr(instance, name, function);
+    if (callLogEnabled()) {
+        logProcLookup(name, result);
+    }
+    return result;
+}
+
+#undef BASALT_PROC
 
 }  // namespace basalt
