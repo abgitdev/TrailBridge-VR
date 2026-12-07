@@ -60,11 +60,11 @@ FOV, in-bounds image rects (`XR_ERROR_SWAPCHAIN_RECT_INVALID`, logged once per p
 extent is a flipped axis, as OpenComposite passes an OpenVR game's flipped texture bounds), the
 16-layer minimum limit
 (`XR_ERROR_LAYER_LIMIT_EXCEEDED`), and that every referenced swapchain has a released image.
-Quad layers are validated and accepted but not yet composed (a frame with only quads submits
-nothing); extension layers are still rejected. With the Basalt DXMT fork and an authenticated
-control connection, accepted projection layers are fence-gated and forwarded by IOSurfaceID to
-the native Swift streamer for stereo composition and encoding. This path is machine-verified and
-has a Basalt-shaped visible wired-headset diagnostic. The pinned official Khronos `hello_xr`
+With the Basalt DXMT fork and an authenticated control connection, projection and quad images
+are fence-gated and forwarded by IOSurfaceID to the Swift streamer. The streamer draws ordered
+quads per eye over the first projection layer or a black base. The runtime resolves VIEW, LOCAL
+and STAGE poses at the frame's display time, and converts quad-only BC1 images to RGBA before
+export. The projection path has a visible wired-headset diagnostic. The pinned official Khronos `hello_xr`
 D3D11 application now also completes a live Quest transport/session run, including `FOCUSED`, two
 eye swapchains, Touch action localization, rendering, and clean `STOPPING→IDLE→EXITING` teardown;
 the companion live Quest scene is physically confirmed with fused, level/world-fixed stereo,
@@ -252,10 +252,10 @@ The app-facing and graphics slices, in order:
    repeats the smoke against the Swift streamer's `RuntimeLink`
    (`streamer/Sources/BasaltCore/RuntimeLink.swift`, via `basalt-streamer
    runtime-link-selftest`), which must acknowledge and encode at least 21 frames to H.264
-   through the zero-copy IOSurface → CVPixelBuffer → VideoToolbox path. The runtime advertises
-   only BGRA/BGRA-sRGB swapchains because CoreVideo cannot wrap DXMT's RGBA IOSurfaces; rejecting
-   that format at negotiation prevents a silent black stream. Protocol v9 binds each frame to the exact Quest tracking timestamp
-   used by its successful `xrLocateViews` call, preserves it through VideoToolbox into ALVR,
+   through the IOSurface → CVPixelBuffer → VideoToolbox path. The native gate also checks the
+   quad descriptors, including eye visibility, and the exported pixels of a BC1 quad.
+   Protocol v10 carries the exact Quest tracking timestamp used by the frame's eye poses and
+   preserves it through VideoToolbox into ALVR,
    and requires an ordered post-Metal-read acknowledgement. A strict two-frame window overlaps
    game rendering with native compose/encode while preventing latency accumulation. The control handoff also carries the
    selected per-eye stream dimensions so applications render at the target resolution instead

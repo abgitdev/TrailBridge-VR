@@ -294,11 +294,6 @@ struct BasaltStreamerApp {
                     consumption.complete()
                     return
                 }
-                guard let firstView = frame.views.first,
-                      let lastView = frame.views.last else {
-                    consumption.complete()
-                    return
-                }
                 guard let pts = VideoEncoder.presentationTime(
                         questTrackingTimestampNanoseconds:
                             frame.questTrackingTimestampNanoseconds) else {
@@ -306,13 +301,7 @@ struct BasaltStreamerApp {
                     consumption.complete()
                     return
                 }
-                // The runtime has checked each rect against its image; a
-                // negative extent is a flipped axis.
-                let leftRect = RuntimeStereoComposer.sourceRect(firstView.rect)
-                let rightRect = RuntimeStereoComposer.sourceRect(lastView.rect)
-                let scheduled = runtimeComposer.composeAsync(
-                    left: firstView.surface, right: lastView.surface,
-                    leftRect: leftRect, rightRect: rightRect) {
+                let scheduled = runtimeComposer.composeAsync(frame: frame) {
                     composed in
                     // Metal has finished reading the runtime swapchains. Let
                     // Beat Saber render its next frame before VideoToolbox

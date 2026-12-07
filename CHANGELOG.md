@@ -4,6 +4,9 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- OpenXR quad layers now render in the headset, including standalone game menus and intros,
+  in-game HUDs, and OpenComposite overlays backed by BC1 textures.
+
 - While Add Steam Game prepares an environment, the Bottles page shows it as being prepared and no
   longer offers Prepare for it, so a second Prepare cannot start alongside the first.
 - A Wine command that does not finish within five minutes stops Prepare with an error, where

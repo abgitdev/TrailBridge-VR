@@ -60,7 +60,9 @@ constexpr XrDuration kSystemButtonRecenterHold = 600'000'000;
 
 // Serialized FrameReady payload: header (8 + 8 + 8 + 4) plus per view
 // (8 + 4 + 4 + 16 + 28 + 16).
-constexpr size_t kFrameMessageCapacity = 28 + kMaxFrameViews * 76;
+constexpr size_t kFrameMessageCapacity = 28 + kMaxFrameViews * 76 + 4 +
+    XR_MIN_COMPOSITION_LAYERS_SUPPORTED * 104;
+static_assert(kFrameMessageCapacity + 2 <= BASALT_CONTROL_MAX_MESSAGE_LENGTH);
 
 struct PendingFrame {
     uint64_t frameNumber = 0;
@@ -1689,8 +1691,10 @@ void controlFrameReady(
     const ControlPoseTag& poseTag,
     const ControlFrameView* views,
     uint32_t viewCount,
-    uint64_t traceFrame) {
-    if (viewCount == 0 || viewCount > kMaxFrameViews) {
+    uint64_t traceFrame,
+    const ControlFrameQuad* quads,
+    uint32_t quadCount) {
+    if (viewCount != kMaxFrameViews || quadCount > XR_MIN_COMPOSITION_LAYERS_SUPPORTED) {
         return;
     }
 
@@ -1714,7 +1718,7 @@ void controlFrameReady(
     }
     for (uint32_t index = 0; index < viewCount; ++index) {
         preparedViews[index] = views[index];
-        if (!prepareSwapchainViewForExport(
+        if (views[index].swapchainId != 0 && !prepareSwapchainViewForExport(
                 gContext4, &preparedViews[index])) {
             DisconnectState state = beginDisconnectLocked();
             ReleaseSRWLockExclusive(&gControlLock);
@@ -1744,8 +1748,7 @@ void controlFrameReady(
     // the headset cannot match a timestamp of its previous clock.
     writer.u64(poseTag.generation == gTrackingGeneration ? poseTag.questTimestamp : 0);
     writer.u32(viewCount);
-    for (uint32_t index = 0; index < viewCount; ++index) {
-        const ControlFrameView& view = preparedViews[index];
+    const auto writeImage = [&](const ControlFrameView& view) {
         writer.u64(view.swapchainId);
         writer.u32(view.imageIndex);
         writer.u32(view.imageArrayIndex);
@@ -1753,17 +1756,45 @@ void controlFrameReady(
         writer.s32(view.rect.offset.y);
         writer.s32(view.rect.extent.width);
         writer.s32(view.rect.extent.height);
-        writer.f32(view.pose.orientation.x);
-        writer.f32(view.pose.orientation.y);
-        writer.f32(view.pose.orientation.z);
-        writer.f32(view.pose.orientation.w);
-        writer.f32(view.pose.position.x);
-        writer.f32(view.pose.position.y);
-        writer.f32(view.pose.position.z);
+    };
+    const auto writePose = [&](const XrPosef& pose) {
+        writer.f32(pose.orientation.x);
+        writer.f32(pose.orientation.y);
+        writer.f32(pose.orientation.z);
+        writer.f32(pose.orientation.w);
+        writer.f32(pose.position.x);
+        writer.f32(pose.position.y);
+        writer.f32(pose.position.z);
+    };
+    for (uint32_t index = 0; index < viewCount; ++index) {
+        const ControlFrameView& view = preparedViews[index];
+        writeImage(view);
+        writePose(view.pose);
         writer.f32(view.fov.angleLeft);
         writer.f32(view.fov.angleRight);
         writer.f32(view.fov.angleUp);
         writer.f32(view.fov.angleDown);
+    }
+    if (quadCount > 0) {
+        writer.u32(quadCount);
+        for (uint32_t index = 0; index < quadCount; ++index) {
+            const auto& quad = quads[index];
+            auto image = quad.image;
+            if (!prepareSwapchainViewForExport(gContext4, &image)) {
+                DisconnectState state = beginDisconnectLocked();
+                ReleaseSRWLockExclusive(&gControlLock);
+                finishDisconnect(state, false);
+                return;
+            }
+            writeImage(image);
+            writer.u32(static_cast<uint32_t>(quad.flags));
+            writer.u32(static_cast<uint32_t>(quad.visibility));
+            writer.f32(quad.size.width);
+            writer.f32(quad.size.height);
+            for (const auto& pose : quad.eyeFromQuad) {
+                writePose(pose);
+            }
+        }
     }
     slot->frameNumber = frameNumber;
     slot->payloadLength = static_cast<uint32_t>(writer.length());

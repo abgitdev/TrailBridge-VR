@@ -154,13 +154,12 @@ cannot impersonate the game.
 Headset sessions publish this file atomically (mode 0600) only after ALVR negotiation.
 An optional fifth field carries the negotiated integer millihertz, with spaces padding
 its start to byte offset 128. Older DLLs read only 127 bytes and reject extra fields;
-they therefore retain 72 Hz and still connect. New DLLs accept padded or compact
+they retain 72 Hz. New DLLs accept padded or compact
 five-field files and old two/four-field files, defaulting to 72 Hz for missing or
 invalid rates (valid range: 1–240000 mHz). With a rate but no view size, write `0 0`
 for dimensions. The rounded nanosecond period is fixed for each OpenXR session.
-Socket payloads and protocol version 9 are unchanged.
 
-Framing: little-endian, `u32 length` + `u16 message type` + payload; strict protocol version 9 in
+Framing: little-endian, `u32 length` + `u16 message type` + payload; strict protocol version 10 in
 `Hello`. Messages (runtime → daemon unless noted):
 
 | Type | Payload | Notes |
@@ -168,7 +167,7 @@ Framing: little-endian, `u32 length` + `u16 message type` + payload; strict prot
 | `Hello` | proto version, token, DXMT version string, session id | daemon replies `HelloAck` (accepted version) or closes |
 | `CreateSwapchain` | swapchain id, width, height, DXGI format, image count, per-image `IOSurfaceID` | daemon: `IOSurfaceLookup` each ID, validate dimensions/format/plane count against the message, `CFRetain` + `IOSurfaceIncrementUseCount`, reply `SwapchainAck {generation}` |
 | `DestroySwapchain` | swapchain id | daemon releases retains, replies ack; runtime keeps D3D11 textures alive until the ack |
-| `FrameReady` | frame number, display time, exact Quest tracking timestamp of the head sample the frame's poses came from, layer list: {swapchain id, image index, image rect, pose, fov} per eye | sent only after the Phase-1 fence wait; daemon wraps the IOSurface in a `CVPixelBuffer`, preserves the tracking timestamp through VideoToolbox, and feeds compose→encode→ALVR |
+| `FrameReady` | frame number, display time, exact Quest tracking timestamp of the head sample the frame's poses came from, stereo descriptors and optional ordered quad descriptors | sent only after the Phase-1 fence wait; daemon composites projection and quad IOSurfaces in Metal, preserves the tracking timestamp through VideoToolbox, and feeds compose→encode→ALVR |
 | `FrameConsumed` (daemon → runtime) | frame number | sent in order after asynchronous Metal composition finishes reading the source IOSurfaces; maintains a two-frame overlap window and end-to-end backpressure |
 | `HeadPose` (daemon → runtime) | Quest timestamp, quaternion xyzw, position xyz | latest normalized ALVR HMD sample; Quest timestamp orders samples but is not compared with runtime `XrTime` |
 | `ControllerMotion` (daemon → runtime) | Quest timestamp, hand, quaternion/position, linear/angular velocity | latest ALVR-corrected Touch grip sample; runtime-local receipt time gates freshness |

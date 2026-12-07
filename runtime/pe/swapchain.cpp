@@ -4,10 +4,14 @@
 #include <windows.h>
 
 #include <d3d11.h>
+#include <d3dcompiler.h>
 #include <dxgi.h>
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <new>
+#include <utility>
 
 #include "control.hpp"
 
@@ -33,8 +37,7 @@ constexpr std::array<DXGI_FORMAT, 4> kSupportedFormats = {
 // The Thrill of the Fight shows a 2048x2048 BC1_UNORM_SRGB overlay. BC1 is
 // the only block-compressed format OpenComposite knows. Such an image can be
 // neither a render target nor an IOSurface, so these swapchains are for
-// sampling and copying only, are never exported, and may appear in quad
-// layers alone, which the compositor does not show yet.
+// sampling and copying only and may appear in quad layers alone.
 constexpr std::array<DXGI_FORMAT, 2> kQuadOnlyFormats = {
     DXGI_FORMAT_BC1_UNORM,
     DXGI_FORMAT_BC1_UNORM_SRGB,
@@ -44,6 +47,17 @@ enum class ImageState {
     Available,
     Acquired,
     Waited,
+};
+
+struct BC1Export {
+    ID3D11DeviceContext* context = nullptr;
+    ID3D11VertexShader* vertex = nullptr;
+    ID3D11PixelShader* pixel = nullptr;
+    ~BC1Export();
+
+    HRESULT initialize(ID3D11Device* device, bool isArray);
+    bool copy(ID3D11DeviceContext* immediate, ID3D11Texture2D* source,
+              UINT slice, ID3D11Texture2D* destination);
 };
 
 struct SwapchainRecord {
@@ -68,9 +82,10 @@ struct SwapchainRecord {
     uint32_t height = 0;
     uint32_t arraySize = 0;
     uint32_t mipCount = 1;
-    // False for a quad-only format: the images have no IOSurface and the
-    // daemon never learns about the swapchain.
-    bool exportable = true;
+    std::unique_ptr<BC1Export> bc1Export;
+    std::array<std::array<bool, kMaxArraySize>, kSwapchainImageCount> exported{};
+    bool projectionFormat = true;
+    bool registered = false;
     bool everReleased = false;
     uint32_t lastReleasedIndex = 0;
 };
@@ -85,6 +100,100 @@ void release(Interface*& object) {
         object->Release();
         object = nullptr;
     }
+}
+
+BC1Export::~BC1Export() {
+    release(context);
+    release(vertex);
+    release(pixel);
+}
+
+HRESULT BC1Export::initialize(ID3D11Device* device, bool isArray) {
+    constexpr char shader[] = R"(
+        float4 vertexMain(uint id : SV_VertexID) : SV_Position {
+            return float4((id == 1) ? 3 : -1, (id == 2) ? -3 : 1, 0, 1);
+        }
+        #ifdef ARRAY_SOURCE
+        Texture2DArray<float4> image : register(t0);
+        float4 pixelMain(float4 pos : SV_Position) : SV_Target {
+            return image.Load(int4(int2(pos.xy), 0, 0));
+        }
+        #else
+        Texture2D<float4> image : register(t0);
+        float4 pixelMain(float4 pos : SV_Position) : SV_Target {
+            return image.Load(int3(int2(pos.xy), 0));
+        }
+        #endif
+    )";
+    HRESULT result = device->CreateDeferredContext(0, &context);
+    ID3DBlob* code = nullptr;
+    if (SUCCEEDED(result)) {
+        result = D3DCompile(shader, sizeof(shader) - 1, nullptr, nullptr, nullptr,
+                            "vertexMain", "vs_5_0", 0, 0, &code, nullptr);
+    }
+    if (SUCCEEDED(result)) {
+        result = device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(),
+                                            nullptr, &vertex);
+    }
+    release(code);
+    const D3D_SHADER_MACRO defines[] = {{"ARRAY_SOURCE", "1"}, {nullptr, nullptr}};
+    if (SUCCEEDED(result)) {
+        result = D3DCompile(shader, sizeof(shader) - 1, nullptr, isArray ? defines : nullptr,
+                            nullptr, "pixelMain", "ps_5_0", 0, 0, &code, nullptr);
+    }
+    if (SUCCEEDED(result)) {
+        result = device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(),
+                                           nullptr, &pixel);
+    }
+    release(code);
+    return result;
+}
+
+bool BC1Export::copy(
+    ID3D11DeviceContext* immediate, ID3D11Texture2D* source, UINT slice,
+    ID3D11Texture2D* destination) {
+    D3D11_TEXTURE2D_DESC desc{};
+    source->GetDesc(&desc);
+    D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+    view.Format = desc.Format;
+    if (desc.ArraySize > 1) {
+        view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+        view.Texture2DArray.MipLevels = 1;
+        view.Texture2DArray.FirstArraySlice = slice;
+        view.Texture2DArray.ArraySize = 1;
+    } else {
+        view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        view.Texture2D.MipLevels = 1;
+    }
+    ID3D11Device* device = nullptr;
+    context->GetDevice(&device);
+    ID3D11ShaderResourceView* input = nullptr;
+    ID3D11RenderTargetView* output = nullptr;
+    HRESULT result = device->CreateShaderResourceView(source, &view, &input);
+    if (SUCCEEDED(result)) {
+        result = device->CreateRenderTargetView(destination, nullptr, &output);
+    }
+    release(device);
+    ID3D11CommandList* commands = nullptr;
+    if (SUCCEEDED(result)) {
+        const D3D11_VIEWPORT viewport{
+            0, 0, static_cast<float>(desc.Width), static_cast<float>(desc.Height), 0, 1};
+        context->RSSetViewports(1, &viewport);
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context->VSSetShader(vertex, nullptr, 0);
+        context->PSSetShader(pixel, nullptr, 0);
+        context->PSSetShaderResources(0, 1, &input);
+        context->OMSetRenderTargets(1, &output, nullptr);
+        context->Draw(3, 0);
+        result = context->FinishCommandList(FALSE, &commands);
+        if (SUCCEEDED(result)) {
+            immediate->ExecuteCommandList(commands, TRUE);
+        }
+    }
+    release(commands);
+    release(output);
+    release(input);
+    return SUCCEEDED(result);
 }
 
 // UE4 titles use B8G8R8A8_TYPELESS; OpenComposite also hands over
@@ -280,9 +389,13 @@ XrResult XRAPI_CALL createSwapchain(
         ? D3D11_BIND_SHADER_RESOURCE : bindFlagsForUsage(createInfo->usageFlags);
     // A simple swapchain image is exported directly. A texture array cannot
     // be IOSurface-backed, so it remains private and receives per-slice
-    // export textures below. A quad-only image is never exported.
-    const bool exportsCopies =
-        !quadOnly && (createInfo->arraySize > 1 || createInfo->mipCount > 1);
+    // export textures below.
+    const bool connected = controlActive(session);
+    const bool exportsCopies = quadOnly ? connected
+        : createInfo->arraySize > 1 || createInfo->mipCount > 1;
+    const DXGI_FORMAT exportFormat = !quadOnly ? description.Format
+        : description.Format == DXGI_FORMAT_BC1_UNORM_SRGB
+            ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
     description.MiscFlags = quadOnly || exportsCopies
         ? 0 : D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
@@ -302,7 +415,9 @@ XrResult XRAPI_CALL createSwapchain(
         D3D11_TEXTURE2D_DESC exportDescription = description;
         exportDescription.ArraySize = 1;
         exportDescription.MipLevels = 1;
-        exportDescription.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        exportDescription.Format = exportFormat;
+        exportDescription.BindFlags = quadOnly
+            ? D3D11_BIND_RENDER_TARGET : D3D11_BIND_SHADER_RESOURCE;
         exportDescription.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
         for (uint32_t image = 0;
              image < kSwapchainImageCount && SUCCEEDED(result); ++image) {
@@ -314,6 +429,27 @@ XrResult XRAPI_CALL createSwapchain(
                     break;
                 }
             }
+        }
+    }
+    std::unique_ptr<BC1Export> bc1Export;
+    if (SUCCEEDED(result) && quadOnly && connected) {
+        bc1Export.reset(new (std::nothrow) BC1Export);
+        result = bc1Export ? bc1Export->initialize(device, createInfo->arraySize > 1)
+                           : E_OUTOFMEMORY;
+    }
+    std::array<uint32_t, kSwapchainImageCount * kMaxArraySize> iosurfaceIds{};
+    bool allBacked = connected && SUCCEEDED(result);
+    if (allBacked) {
+        for (uint32_t image = 0; image < kSwapchainImageCount; ++image) {
+            for (uint32_t slice = 0; slice < createInfo->arraySize; ++slice) {
+                const uint32_t flatIndex = image * createInfo->arraySize + slice;
+                iosurfaceIds[flatIndex] = queryTextureIOSurfaceId(
+                    exportsCopies ? exportTextures[image][slice] : textures[image]);
+                allBacked = allBacked && iosurfaceIds[flatIndex] != 0;
+            }
+        }
+        if (quadOnly && !allBacked) {
+            result = E_FAIL;
         }
     }
     release(device);
@@ -356,34 +492,18 @@ XrResult XRAPI_CALL createSwapchain(
     available->height = createInfo->height;
     available->arraySize = createInfo->arraySize;
     available->mipCount = createInfo->mipCount;
-    available->exportable = !quadOnly;
+    available->projectionFormat = !quadOnly;
+    available->registered = allBacked;
+    available->bc1Export = std::move(bc1Export);
     available->everReleased = false;
     available->lastReleasedIndex = 0;
     *swapchain = available->handle;
     ReleaseSRWLockExclusive(&gSwapchainLock);
 
-    if (!quadOnly && controlActive(session)) {
-        std::array<uint32_t, kSwapchainImageCount * kMaxArraySize> iosurfaceIds{};
-        bool allBacked = true;
-        for (uint32_t image = 0; image < kSwapchainImageCount; ++image) {
-            for (uint32_t slice = 0; slice < createInfo->arraySize; ++slice) {
-                ID3D11Texture2D* exported = exportsCopies
-                    ? exportTextures[image][slice] : textures[image];
-                const uint32_t flatIndex =
-                    image * createInfo->arraySize + slice;
-                iosurfaceIds[flatIndex] = queryTextureIOSurfaceId(exported);
-                allBacked = allBacked && iosurfaceIds[flatIndex] != 0;
-            }
-        }
-        if (allBacked) {
-            controlRegisterSwapchain(
-                *swapchain,
-                createInfo->width,
-                createInfo->height,
-                static_cast<int64_t>(normalizeFormat(createInfo->format)),
-                iosurfaceIds.data(),
-                kSwapchainImageCount * createInfo->arraySize);
-        }
+    if (allBacked) {
+        controlRegisterSwapchain(
+            *swapchain, createInfo->width, createInfo->height, exportFormat,
+            iosurfaceIds.data(), kSwapchainImageCount * createInfo->arraySize);
     }
     return XR_SUCCESS;
 }
@@ -406,7 +526,7 @@ XrResult XRAPI_CALL destroySwapchain(XrSwapchain swapchain) {
     }
     textures = record->textures;
     exportTextures = record->exportTextures;
-    const bool exportable = record->exportable;
+    const bool registered = record->registered;
     record->textures.fill(nullptr);
     for (auto& image : record->exportTextures) {
         image.fill(nullptr);
@@ -414,9 +534,8 @@ XrResult XRAPI_CALL destroySwapchain(XrSwapchain swapchain) {
     *record = {};
     ReleaseSRWLockExclusive(&gSwapchainLock);
     // The daemon holds IOSurface retains until this ack (or disconnect), so
-    // the textures may only be released afterwards. It never learned about a
-    // quad-only swapchain.
-    if (exportable) {
+    // the textures may only be released afterwards.
+    if (registered) {
         controlUnregisterSwapchain(swapchain);
     }
     releaseTextures(textures);
@@ -547,6 +666,7 @@ XrResult XRAPI_CALL releaseSwapchainImage(
         record->imageStates[index] = ImageState::Available;
         record->everReleased = true;
         record->lastReleasedIndex = index;
+        record->exported[index].fill(false);
         if (frameTraceEnabled()) {
             TraceRecord r; r.kind = TraceKind::Release; r.time = frameTraceNow();
             r.eyes[0].swapchain = reinterpret_cast<uintptr_t>(swapchain);
@@ -587,7 +707,7 @@ bool getSwapchainSubmitState(
             *arraySize = record->arraySize;
         }
         if (exportable != nullptr) {
-            *exportable = record->exportable;
+            *exportable = record->projectionFormat;
         }
         if (hasReleasedImage != nullptr) {
             *hasReleasedImage = record->everReleased;
@@ -609,30 +729,38 @@ bool prepareSwapchainViewForExport(
     }
     const XrSwapchain swapchain =
         reinterpret_cast<XrSwapchain>(static_cast<uintptr_t>(view->swapchainId));
-    AcquireSRWLockShared(&gSwapchainLock);
-    const SwapchainRecord* record = findSwapchainLocked(swapchain);
-    if (record == nullptr || !record->exportable ||
+    AcquireSRWLockExclusive(&gSwapchainLock);
+    SwapchainRecord* record = findSwapchainLocked(swapchain);
+    if (record == nullptr || !record->registered ||
         view->imageArrayIndex >= record->arraySize) {
-        ReleaseSRWLockShared(&gSwapchainLock);
+        ReleaseSRWLockExclusive(&gSwapchainLock);
         return false;
     }
     const uint32_t sourceImage = view->imageIndex;
     const uint32_t sourceSlice = view->imageArrayIndex;
-    if (record->arraySize > 1 || record->mipCount > 1) {
+    if (!record->exported[sourceImage][sourceSlice] &&
+        (record->bc1Export || record->arraySize > 1 || record->mipCount > 1)) {
         ID3D11Texture2D* destination =
             record->exportTextures[sourceImage][sourceSlice];
         ID3D11Texture2D* source = record->textures[sourceImage];
         if (destination == nullptr || source == nullptr) {
-            ReleaseSRWLockShared(&gSwapchainLock);
+            ReleaseSRWLockExclusive(&gSwapchainLock);
             return false;
         }
-        context->CopySubresourceRegion(
-            destination, 0, 0, 0, 0,
-            source, D3D11CalcSubresource(0, sourceSlice, record->mipCount), nullptr);
+        if (record->bc1Export) {
+            if (!record->bc1Export->copy(context, source, sourceSlice, destination)) {
+                ReleaseSRWLockExclusive(&gSwapchainLock);
+                return false;
+            }
+        } else {
+            context->CopySubresourceRegion(
+                destination, 0, 0, 0, 0,
+                source, D3D11CalcSubresource(0, sourceSlice, record->mipCount), nullptr);
+        }
     }
+    record->exported[sourceImage][sourceSlice] = true;
     view->imageIndex = sourceImage * record->arraySize + sourceSlice;
-    view->imageArrayIndex = 0;
-    ReleaseSRWLockShared(&gSwapchainLock);
+    ReleaseSRWLockExclusive(&gSwapchainLock);
     return true;
 }
 
@@ -648,7 +776,7 @@ void invalidateSwapchainForSession(XrSession session) {
         kMaxSwapchains>
         exportTextures{};
     std::array<XrSwapchain, kMaxSwapchains> handles{};
-    std::array<bool, kMaxSwapchains> exportable{};
+    std::array<bool, kMaxSwapchains> registered{};
     size_t textureSetCount = 0;
     AcquireSRWLockExclusive(&gSwapchainLock);
     for (SwapchainRecord& record : gSwapchains) {
@@ -656,7 +784,7 @@ void invalidateSwapchainForSession(XrSession session) {
             textures[textureSetCount] = record.textures;
             exportTextures[textureSetCount] = record.exportTextures;
             handles[textureSetCount] = record.handle;
-            exportable[textureSetCount] = record.exportable;
+            registered[textureSetCount] = record.registered;
             ++textureSetCount;
             record.textures.fill(nullptr);
             for (auto& image : record.exportTextures) {
@@ -669,7 +797,7 @@ void invalidateSwapchainForSession(XrSession session) {
     for (size_t index = 0; index < textureSetCount; ++index) {
         // Session teardown has already closed the control connection, making
         // this a no-op there; it matters on other invalidation orderings.
-        if (exportable[index]) {
+        if (registered[index]) {
             controlUnregisterSwapchain(handles[index]);
         }
         releaseTextures(textures[index]);

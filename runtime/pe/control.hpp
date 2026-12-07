@@ -189,6 +189,18 @@ struct ControlFrameView {
     XrFovf fov;
 };
 
+struct ControlFrameQuad {
+    ControlFrameView image;
+    XrPosef eyeFromQuad[2];
+    XrExtent2Df size;
+    XrEyeVisibility visibility;
+    XrCompositionLayerFlags flags;
+};
+
+bool resolveFrameQuad(
+    XrSession session, XrTime time, XrSpace space, const XrPosef& pose,
+    XrSpace projectionSpace, ControlFrameView* views, XrPosef* eyeFromQuad);
+
 // Copies one submitted array slice into its IOSurface-backed 2D export
 // texture and rewrites imageIndex to the flattened registered-surface index.
 // Simple non-array swapchains remain direct and are only normalized.
@@ -206,7 +218,9 @@ void controlFrameReady(
     const ControlPoseTag& poseTag,
     const ControlFrameView* views,
     uint32_t viewCount,
-    uint64_t traceFrame = 0);
+    uint64_t traceFrame,
+    const ControlFrameQuad* quads,
+    uint32_t quadCount);
 
 #ifdef BASALT_CONTROL_TEST_SEAM
 // See control.cpp. Marks the session connected without a daemon, and feeds

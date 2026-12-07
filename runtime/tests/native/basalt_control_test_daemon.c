@@ -62,6 +62,9 @@ static uint32_t expected_pixel_for(const Swapchain* swapchain, uint64_t frame_nu
 
 static Swapchain g_swapchains[MAX_SWAPCHAINS];
 static uint64_t g_frames_received = 0;
+static bool g_mixed_quad_seen = false;
+static bool g_view_quad_seen = false;
+static bool g_bc1_quad_seen = false;
 static uint64_t g_last_frame_number = 0;
 static bool g_verify_clears = false;
 static uint64_t g_haptics_received = 0;
@@ -386,9 +389,17 @@ static bool handle_frame_ready(int fd, const uint8_t* payload, size_t length) {
     const int64_t display_time = (int64_t)read_u64(payload + 8);
     const uint64_t tracking_timestamp = read_u64(payload + 16);
     const uint32_t view_count = read_u32(payload + 24);
-    if (view_count == 0 || view_count > 2 ||
-        length != 28 + (size_t)view_count * 76) {
+    const size_t view_end = 28 + (size_t)view_count * 76;
+    if (view_count != 2 || length < view_end) {
         fprintf(stderr, "FAIL: FrameReady view count %u / length %zu\n", view_count, length);
+        return false;
+    }
+    const bool quad_only = read_u64(payload + 28) == 0;
+    const uint32_t quad_count = length >= view_end + 4 ? read_u32(payload + view_end) : 0;
+    if ((quad_count == 0 ? view_end : view_end + 4 + (size_t)quad_count * 104) != length ||
+        (read_u64(payload + 28 + 76) == 0) != quad_only ||
+        (quad_only && quad_count == 0)) {
+        fprintf(stderr, "FAIL: invalid quad trailer or projection descriptors\n");
         return false;
     }
     if (tracking_timestamp != 2) {
@@ -409,7 +420,7 @@ static bool handle_frame_ready(int fd, const uint8_t* payload, size_t length) {
     }
     g_last_frame_number = frame_number;
 
-    for (uint32_t i = 0; i < view_count; ++i) {
+    for (uint32_t i = 0; !quad_only && i < view_count; ++i) {
         const uint8_t* view = payload + 28 + i * 76;
         const uint64_t swapchain_id = read_u64(view);
         const uint32_t image_index = read_u32(view + 8);
@@ -459,6 +470,43 @@ static bool handle_frame_ready(int fd, const uint8_t* payload, size_t length) {
                         frame_number, i, pixel, expected);
                 return false;
             }
+        }
+    }
+    for (uint32_t i = 0; i < quad_count; ++i) {
+        const uint8_t* quad = payload + view_end + 4 + i * 104;
+        const Swapchain* chain = find_swapchain(read_u64(quad));
+        const uint32_t image = read_u32(quad + 8);
+        const uint32_t visibility = read_u32(quad + 36);
+        if (chain == NULL || image >= chain->image_count || read_u32(quad + 32) != 6 ||
+            read_f32(quad + 40) != 1 || read_f32(quad + 44) != 1 ||
+            __builtin_fabsf(read_f32(quad + 64) - 0.032f) > 0.0001f ||
+            __builtin_fabsf(read_f32(quad + 92) + 0.032f) > 0.0001f ||
+            __builtin_fabsf(read_f32(quad + 68)) > 0.0001f ||
+            __builtin_fabsf(read_f32(quad + 72) + 2.0f) > 0.0001f) {
+            fprintf(stderr, "FAIL: unexpected quad image, flags, or eye pose\n");
+            return false;
+        }
+        if (!quad_only && visibility == 1) {
+            g_mixed_quad_seen = true;
+        } else if (quad_only && visibility == 2) {
+            g_view_quad_seen = true;
+        } else if (quad_only && visibility == 0 && chain->width == 64 && chain->dxgi_format == 29) {
+            IOSurfaceRef surface = chain->surfaces[image];
+            if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) != KERN_SUCCESS) {
+                fprintf(stderr, "FAIL: IOSurfaceLock for BC1 export\n");
+                return false;
+            }
+            uint32_t pixel = 0;
+            memcpy(&pixel, IOSurfaceGetBaseAddress(surface), sizeof(pixel));
+            IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+            if (pixel != 0xff0000ff) {
+                fprintf(stderr, "FAIL: BC1 exported RGBA pixel 0x%08x\n", pixel);
+                return false;
+            }
+            g_bc1_quad_seen = true;
+        } else {
+            fprintf(stderr, "FAIL: unexpected quad eye visibility %u\n", visibility);
+            return false;
         }
     }
     ++g_frames_received;
@@ -700,6 +748,10 @@ int main(int argc, char** argv) {
         fprintf(stderr,
                 "FAIL: received %" PRIu64 " FrameReady messages, expected at least %" PRIu64 "\n",
                 g_frames_received, expect_frames);
+        return 1;
+    }
+    if (g_verify_clears && !(g_mixed_quad_seen && g_view_quad_seen && g_bc1_quad_seen)) {
+        fprintf(stderr, "FAIL: missing mixed, VIEW-space, or BC1 quad submission\n");
         return 1;
     }
     if (g_haptics_received != 6) {

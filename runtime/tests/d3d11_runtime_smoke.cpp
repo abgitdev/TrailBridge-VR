@@ -2726,9 +2726,8 @@ int main(int argc, char** argv) {
         return fail("two-slice texture-array images", result);
     }
 
-    // Every layered frame renders the shared per-frame color so the control
-    // daemon can verify delivered IOSurface contents; the counter matches
-    // the runtime's FrameReady numbering (successful layered frames only).
+    // Projection frames render a clear color keyed to the FrameReady number.
+    // Quad-only submissions also advance that number.
     uint64_t submittedFrames = 1;
 
     XrSwapchainImageAcquireInfo acquireInfo{};
@@ -2847,18 +2846,19 @@ int main(int argc, char** argv) {
     uint32_t imageIndex = UINT32_MAX;
     uint32_t secondImageIndex = UINT32_MAX;
 
-    // Quad layers are validated and accepted but not yet composed. The first
-    // loop frame places one ahead of the projection layer, which must still
-    // reach the daemon with that frame's pixels.
     XrCompositionLayerQuad quadLayer{};
     quadLayer.type = XR_TYPE_COMPOSITION_LAYER_QUAD;
     quadLayer.space = localSpace;
     quadLayer.subImage = projectionViews[0].subImage;
     quadLayer.pose.orientation.w = 1.0f;
+    quadLayer.pose.position = {0, 1.5f, -2};
     quadLayer.size = {1.0f, 1.0f};
+    quadLayer.eyeVisibility = XR_EYE_VISIBILITY_LEFT;
+    quadLayer.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+        XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
     const XrCompositionLayerBaseHeader* quadAndProjectionLayers[] = {
-        reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quadLayer),
-        reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer)};
+        reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projectionLayer),
+        reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quadLayer)};
 
     // Freeze a small constellation in LOCAL from the first tracked view. It
     // remains stationary while the live eye poses move, making head rotation,
@@ -3073,8 +3073,16 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(options.renderFrames),
                 expectConnected() ? " and delivered to the control daemon" : "");
 
-    // A frame with only quad layers behaves like a frame with no layers: it
-    // succeeds and submits nothing. Malformed quads still fail the frame.
+    referenceSpaceInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+    referenceSpaceInfo.poseInReferenceSpace = {{0, 0, 0, 1}, {0, 0, 0}};
+    XrSpace quadViewSpace = XR_NULL_HANDLE;
+    result = xrCreateReferenceSpace(session, &referenceSpaceInfo, &quadViewSpace);
+    if (XR_FAILED(result)) {
+        return fail("quad VIEW space", result);
+    }
+    quadLayer.space = quadViewSpace;
+    quadLayer.pose.position.y = 0;
+    quadLayer.eyeVisibility = XR_EYE_VISIBILITY_RIGHT;
     struct QuadCase {
         const char* name;
         XrRect2Di rect;
@@ -3111,7 +3119,9 @@ int main(int argc, char** argv) {
                 xrDestroyInstance(instance);
                 return fail(quadCase.name, result);
             }
-            if (XR_FAILED(result)) {
+            if (XR_SUCCEEDED(result)) {
+                ++submittedFrames;
+            } else {
                 frameEndInfo.layerCount = 0;
                 frameEndInfo.layers = nullptr;
                 result = xrEndFrame(session, &frameEndInfo);
@@ -3127,7 +3137,11 @@ int main(int argc, char** argv) {
             return fail("quad layer recovery", result);
         }
     }
-    std::puts("PASS: quad layers are validated and accepted alongside projection");
+    xrDestroySpace(quadViewSpace);
+    quadLayer.space = localSpace;
+    quadLayer.pose.position.y = 1.5f;
+    quadLayer.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    std::puts("PASS: quad-only and mixed projection/quad frame submission");
 
     // OpenComposite copies an overlay texture into a swapchain of the
     // texture's own format and mip count: The Thrill of the Fight hands it a
@@ -3135,9 +3149,8 @@ int main(int argc, char** argv) {
     // usual usage flags, makes a render-target view on each image (drawn into
     // only for flipped overlays with invertUsingShaders, which is off) and
     // copies level 0 in. For both BC1 formats, with one level or a chain, the
-    // images keep the format and levels and are sampled-only and never
-    // exported. The copied blocks arrive unchanged, a quad layer accepts the
-    // swapchain and a projection view does not.
+    // app images keep the format and levels and remain sampled-only. The
+    // quad export is RGBA and a projection view rejects the swapchain.
     {
         XrSwapchainCreateInfo bc1Info = swapchainInfo;
         bc1Info.usageFlags = XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT |
@@ -3165,6 +3178,8 @@ int main(int argc, char** argv) {
         for (size_t index = 0; index < blocks.size(); ++index) {
             blocks[index] = static_cast<uint8_t>(index * 37 + 11);
         }
+        const uint8_t redBlock[] = {0, 0xf8, 0, 0, 0, 0, 0, 0};
+        std::memcpy(blocks.data(), redBlock, sizeof(redBlock));
         for (const auto& variant : bc1Variants) {
             if (XR_FAILED(result)) {
                 break;
@@ -3321,7 +3336,9 @@ int main(int argc, char** argv) {
                     result = XR_SUCCEEDED(result) ? XR_ERROR_RUNTIME_FAILURE : result;
                     break;
                 }
-                if (XR_FAILED(result)) {
+                if (XR_SUCCEEDED(result)) {
+                    ++submittedFrames;
+                } else {
                     frameEndInfo.layerCount = 0;
                     frameEndInfo.layers = nullptr;
                     result = xrEndFrame(session, &frameEndInfo);

@@ -717,6 +717,83 @@ void invalidateSpacesForSession(XrSession session) {
     ReleaseSRWLockExclusive(&gSpaceLock);
 }
 
+bool resolveFrameQuad(
+    XrSession session, XrTime time, XrSpace space, const XrPosef& pose,
+    XrSpace projectionSpace, ControlFrameView* views, XrPosef* eyeFromQuad) {
+    XrPosef baseFromQuad{};
+    XrPosef baseFromEye[kViewCount]{};
+    if (projectionSpace != XR_NULL_HANDLE) {
+        XrSpaceLocation location{};
+        location.type = XR_TYPE_SPACE_LOCATION;
+        if (XR_FAILED(locateSpace(space, projectionSpace, time, &location)) ||
+            (location.locationFlags & (XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
+                                       XR_SPACE_LOCATION_POSITION_VALID_BIT)) !=
+                (XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
+                 XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
+            return false;
+        }
+        baseFromQuad = poseCompose(location.pose, pose);
+        for (uint32_t eye = 0; eye < kViewCount; ++eye) {
+            baseFromEye[eye] = views[eye].pose;
+        }
+    } else {
+        AcquireSRWLockShared(&gSpaceLock);
+        const SpaceRecord* record = findSpaceLocked(space);
+        const SpaceRecord quadSpace = record == nullptr ? SpaceRecord{} : *record;
+        ReleaseSRWLockShared(&gSpaceLock);
+        if (quadSpace.session != session) {
+            return false;
+        }
+        XrPosef headInLocal = identityPose();
+        ControlPoseTag tag{};
+        const bool tracked = controlHeadPose(session, time, &tag, &headInLocal);
+        const bool headLocked = quadSpace.kind == SpaceKind::kReference &&
+            quadSpace.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_VIEW;
+        XrPosef headFromSpace = quadSpace.pose;
+        if (!headLocked) {
+            if (!tracked) {
+                return false;
+            }
+            XrPosef localFromSpace = quadSpace.pose;
+            if (quadSpace.kind == SpaceKind::kAction) {
+                uint32_t hand = UINT32_MAX;
+                bool aim = false;
+                ControlInputSnapshot input{};
+                controlInputSnapshot(session, &input, time);
+                if (!getActionPoseSource(session, quadSpace.action, quadSpace.subactionPath,
+                                         &hand, &aim) ||
+                    hand >= 2 || !input.controllers[hand].poseActive) {
+                    return false;
+                }
+                localFromSpace = touchActionPoseInLocal(
+                    input.controllers[hand].poseInLocal, hand, aim,
+                    touchGripPitchDegrees(), quadSpace.pose);
+            }
+            headFromSpace = poseCompose(poseInvert(headInLocal), localFromSpace);
+        }
+        if (tracked) {
+            recordLocatedViewsSample(session, time, tag);
+        }
+        baseFromQuad = poseCompose(headFromSpace, pose);
+        float ipd = kEyeOffsetMeters * 2;
+        const XrFovf fallback{
+            -kEyeFovHalfAngleRadians, kEyeFovHalfAngleRadians,
+            kEyeFovHalfAngleRadians, -kEyeFovHalfAngleRadians};
+        XrFovf fov[kViewCount] = {fallback, fallback};
+        controlViewConfig(session, &ipd, fov);
+        for (uint32_t eye = 0; eye < kViewCount; ++eye) {
+            baseFromEye[eye] = identityPose();
+            baseFromEye[eye].position.x = eye == 0 ? -ipd / 2 : ipd / 2;
+            views[eye].pose = baseFromEye[eye];
+            views[eye].fov = fov[eye];
+        }
+    }
+    for (uint32_t eye = 0; eye < kViewCount; ++eye) {
+        eyeFromQuad[eye] = poseCompose(poseInvert(baseFromEye[eye]), baseFromQuad);
+    }
+    return true;
+}
+
 bool locatedViewsPoseTag(XrSession session, XrTime displayTime, ControlPoseTag* tag) {
     AcquireSRWLockShared(&gSpaceLock);
     bool found = false;

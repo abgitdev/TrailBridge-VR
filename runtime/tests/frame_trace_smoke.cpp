@@ -64,8 +64,14 @@ void frames() {
     }
     XrCompositionLayerProjection projection{}; projection.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
     projection.viewCount = 2; projection.views = eyes;
+    projection.space = reinterpret_cast<XrSpace>(uintptr_t(5));
     XrCompositionLayerQuad quad{}; quad.type = XR_TYPE_COMPOSITION_LAYER_QUAD;
-    quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+    quad.eyeVisibility = XR_EYE_VISIBILITY_RIGHT;
+    quad.pose.orientation.w = 1;
+    quad.pose.position.z = -2;
+    quad.size = {1, 2};
+    quad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    quad.space = reinterpret_cast<XrSpace>(uintptr_t(6));
     quad.subImage = eyes[0].subImage;
     const XrCompositionLayerBaseHeader* layers[] = {
         reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection),
@@ -97,6 +103,8 @@ void frames() {
         end.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         end.layers = layers;
         end.layerCount = i == 0 || i == 4 ? 0 : i == 3 ? 2 : 1;
+        quad.subImage.swapchain = i == 2
+            ? reinterpret_cast<XrSwapchain>(uintptr_t(7)) : eyes[0].subImage.swapchain;
         if (i == 2) end.layers = &layers[1];
         if (i == 5) {
             XrCompositionLayerBaseHeader unknown{}; unknown.type = XR_TYPE_UNKNOWN;
@@ -107,8 +115,8 @@ void frames() {
         }
         const size_t tagsBefore = frameTags.size();
         require(endFrame(session, &end) == XR_SUCCESS, "end frame");
-        const bool submitted = i == 1 || i == 3 || i == 5;
-        require(frameTags.size() == tagsBefore + (submitted ? 1 : 0), "only projection frames are handed over");
+        const bool submitted = i != 0 && i != 4;
+        require(frameTags.size() == tagsBefore + (submitted ? 1 : 0), "projection and quad frames are handed over");
         if (submitted) {
             require(frameTags.back() == (i == 5 ? kLocatedViewsTimestamp : first.questTimestamp),
                 "frame tagged with the head pose it was located with");
@@ -143,9 +151,9 @@ bool isDisplayRefreshRateExtensionEnabled(XrInstance) { return false; }
 bool isSpaceForSession(XrSpace, XrSession) { return true; }
 bool sessionHasReferenceSpace(XrSession, XrReferenceSpaceType) { return false; }
 bool isPoseWellFormed(const XrPosef&) { return true; }
-bool getSwapchainSubmitState(XrSwapchain, XrSession* s, uint32_t* w, uint32_t* h,
+bool getSwapchainSubmitState(XrSwapchain chain, XrSession* s, uint32_t* w, uint32_t* h,
                             uint32_t* a, bool* exportable, bool* released, uint32_t* index) {
-    *s = session; *w = *h = 64; *a = 1; *exportable = true; *released = true; *index = 2;
+    *s = session; *w = *h = 64; *a = 1; *exportable = reinterpret_cast<uintptr_t>(chain) != 7; *released = true; *index = 2;
     return true;
 }
 bool locatedViewsPoseTag(XrSession, XrTime, ControlPoseTag* tag) {
@@ -164,7 +172,24 @@ ControlPoseTag controlFramePoseTag(XrSession, XrTime time, const ControlPoseTag&
     return tag;
 }
 void controlEndFramePose(XrSession, XrTime time) { headLatch.endFrame(time); }
-void controlFrameReady(int64_t, const ControlPoseTag& tag, const ControlFrameView*, uint32_t, uint64_t) {
+bool resolveFrameQuad(XrSession, XrTime, XrSpace, const XrPosef& pose, XrSpace,
+                      ControlFrameView*, XrPosef* eyeFromQuad) {
+    eyeFromQuad[0] = eyeFromQuad[1] = pose;
+    return true;
+}
+void controlFrameReady(int64_t, const ControlPoseTag& tag, const ControlFrameView* views,
+                       uint32_t viewCount, uint64_t, const ControlFrameQuad* quads,
+                       uint32_t quadCount) {
+    require(viewCount == 2, "stereo descriptor count");
+    if (quadCount != 0) {
+        const bool quadOnly = views[0].swapchainId == 0 && views[1].swapchainId == 0;
+        require(quadCount == 1 && quads[0].image.swapchainId == (quadOnly ? 7u : 4u) &&
+                quads[0].image.imageIndex == 2 && quads[0].visibility == XR_EYE_VISIBILITY_RIGHT &&
+                quads[0].flags == XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT &&
+                quads[0].eyeFromQuad[1].position.z == -2 &&
+                quads[0].size.width == 1 && quads[0].size.height == 2,
+                "mixed RGBA and quad-only BC1 descriptors");
+    }
     frameTags.push_back(tag.questTimestamp);
 }
 }
@@ -255,8 +280,10 @@ int main(int argc, char** argv) {
             require(c.size() == 39 && count < 6, "whole frame row");
             require(std::stoul(c[13]) == total[count] && std::stoul(c[14]) == projections[count] &&
                     std::stoul(c[15]) == quads[count] && c[16] == "0", "layer classification");
-            require(std::stoi(c[17]) == (projections[count] != 0) && c[17] == c[18], "delivered views and ready");
-            const uint64_t tag = projections[count] == 0 ? 0 : count == 5 ? kLocatedViewsTimestamp : 1000 + 10 * count;
+            require(std::stoi(c[17]) == (projections[count] != 0) &&
+                    std::stoi(c[18]) == (total[count] != 0), "delivered views and ready");
+            const uint64_t tag = total[count] == 0 ? 0 :
+                count == 5 ? kLocatedViewsTimestamp : 1000 + 10 * count;
             require(std::stoull(c[38]) == tag, "frame row carries the head pose timestamp it was tagged with");
             ++count;
         }

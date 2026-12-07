@@ -388,7 +388,7 @@ bool rectAxisInside(int32_t offset, int32_t extent, uint32_t size) {
 // Validates a layer's swapchain sub-image: the swapchain must belong to the
 // session, the array slice and rectangle must lie inside it, and the app must
 // have released an image the compositor can read. exportable reports whether
-// the swapchain can reach the headset (quad-only formats cannot).
+// the swapchain supports projection layers.
 XrResult validateSubImage(
     XrSession session,
     const XrSwapchainSubImage& subImage,
@@ -506,11 +506,10 @@ XrResult validateProjectionLayer(
     return XR_SUCCESS;
 }
 
-// Quad layers are validated like any submitted layer but not yet composed:
-// only the first projection layer reaches the streamer.
 XrResult validateQuadLayer(
     XrSession session,
-    const XrCompositionLayerQuad* layer) {
+    const XrCompositionLayerQuad* layer,
+    basalt::ControlFrameQuad* output) {
     if ((layer->layerFlags & ~kSupportedLayerFlags) != 0) {
         return XR_ERROR_VALIDATION_FAILURE;
     }
@@ -527,7 +526,23 @@ XrResult validateQuadLayer(
     }
     uint32_t lastReleasedIndex = 0;
     bool exportable = false;
-    return validateSubImage(session, layer->subImage, &lastReleasedIndex, &exportable);
+    const XrResult result = validateSubImage(
+        session, layer->subImage, &lastReleasedIndex, &exportable);
+    if (XR_FAILED(result)) {
+        return result;
+    }
+    if (!std::isfinite(layer->size.width) || !std::isfinite(layer->size.height) ||
+        layer->size.width <= 0 || layer->size.height <= 0) {
+        return XR_ERROR_VALIDATION_FAILURE;
+    }
+    output->image.swapchainId = reinterpret_cast<uintptr_t>(layer->subImage.swapchain);
+    output->image.imageIndex = lastReleasedIndex;
+    output->image.imageArrayIndex = layer->subImage.imageArrayIndex;
+    output->image.rect = layer->subImage.imageRect;
+    output->size = layer->size;
+    output->visibility = layer->eyeVisibility;
+    output->flags = layer->layerFlags;
+    return XR_SUCCESS;
 }
 
 }  // namespace
@@ -941,6 +956,10 @@ XrResult endFrameImpl(
     }
     basalt::ControlFrameView frameViews[2]{};
     bool haveFrameViews = false;
+    XrSpace projectionSpace = XR_NULL_HANDLE;
+    ControlFrameQuad quads[XR_MIN_COMPOSITION_LAYERS_SUPPORTED]{};
+    const XrCompositionLayerQuad* quadLayers[XR_MIN_COMPOSITION_LAYERS_SUPPORTED]{};
+    uint32_t quadCount = 0;
     for (uint32_t index = 0; index < frameEndInfo->layerCount; ++index) {
         const XrCompositionLayerBaseHeader* layer = frameEndInfo->layers[index];
         XrResult layerResult = XR_SUCCESS;
@@ -958,13 +977,14 @@ XrResult endFrameImpl(
                 session,
                 reinterpret_cast<const XrCompositionLayerProjection*>(layer),
                 haveFrameViews ? nullptr : frameViews);
+            if (!haveFrameViews) {
+                projectionSpace = layer->space;
+            }
             haveFrameViews = true;
         } else if (layer->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
-            // Validated, then left out until the native compositor composes
-            // quads. A frame with only quads therefore submits no frame,
-            // exactly like a frame with no layers.
-            layerResult = validateQuadLayer(
-                session, reinterpret_cast<const XrCompositionLayerQuad*>(layer));
+            const auto* quad = reinterpret_cast<const XrCompositionLayerQuad*>(layer);
+            quadLayers[quadCount] = quad;
+            layerResult = validateQuadLayer(session, quad, &quads[quadCount++]);
         } else {
             // Extension layers wait for the native compositor.
             layerResult = XR_ERROR_LAYER_INVALID;
@@ -974,6 +994,17 @@ XrResult endFrameImpl(
             return layerResult;
         }
     }
+
+    uint32_t resolvedCount = 0;
+    for (uint32_t index = 0; index < quadCount; ++index) {
+        const auto* quad = quadLayers[index];
+        auto& submission = quads[index];
+        if (resolveFrameQuad(session, frameEndInfo->displayTime, quad->space, quad->pose,
+                             projectionSpace, frameViews, submission.eyeFromQuad)) {
+            quads[resolvedCount++] = submission;
+        }
+    }
+    const bool submitFrame = haveFrameViews || resolvedCount > 0;
 
     gFrameBegun = false;
     if (gSessionState == XR_SESSION_STATE_READY) {
@@ -989,7 +1020,7 @@ XrResult endFrameImpl(
     // application was given for the displayTime it names, or, when it only
     // used xrLocateSpace, of the head pose it was given for that time.
     ControlPoseTag poseTag{};
-    if (haveFrameViews) {
+    if (submitFrame) {
         ControlPoseTag viewsTag{};
         locatedViewsPoseTag(session, frameEndInfo->displayTime, &viewsTag);
         poseTag = controlFramePoseTag(session, frameEndInfo->displayTime, viewsTag);
@@ -999,7 +1030,7 @@ XrResult endFrameImpl(
     controlEndFramePose(session, gBegunDisplayTime);
     gBegunDisplayTime = 0;
     if (tracing) {
-        trace.haveViews = haveFrameViews; trace.ready = haveFrameViews;
+        trace.haveViews = haveFrameViews; trace.ready = submitFrame;
         trace.poseTimestamp = poseTag.questTimestamp;
         if (haveFrameViews) for (size_t i = 0; i < 2; ++i) {
             const auto& v = frameViews[i];
@@ -1008,11 +1039,11 @@ XrResult endFrameImpl(
         }
     }
     ReleaseSRWLockExclusive(&gLifecycleLock);
-    if (haveFrameViews) {
+    if (submitFrame) {
         controlFrameReady(
             frameEndInfo->displayTime,
             poseTag,
-            frameViews, 2, tracing ? trace.frame : 0);
+            frameViews, 2, tracing ? trace.frame : 0, quads, resolvedCount);
     }
     return XR_SUCCESS;
     }();

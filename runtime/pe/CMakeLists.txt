@@ -16,7 +16,7 @@ add_library(
 )
 
 target_include_directories(basalt_openxr PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(basalt_openxr PRIVATE OpenXR::headers d3d11 dxgi dxguid ws2_32)
+target_link_libraries(basalt_openxr PRIVATE OpenXR::headers d3d11 d3dcompiler dxgi dxguid ws2_32)
 target_compile_definitions(
     basalt_openxr
     PRIVATE

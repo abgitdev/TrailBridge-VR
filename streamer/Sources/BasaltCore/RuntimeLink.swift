@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Darwin
 import Network
 import IOSurface
@@ -62,7 +63,7 @@ public final class RuntimeLink: @unchecked Sendable {
         case frameConsumed = 17
     }
 
-    public static let protocolVersion: UInt16 = 9
+    public static let protocolVersion: UInt16 = 10
     static let tokenLength = 32
     static let maxMessageLength = 4096
     /// The runtime's largest per-eye view; it ignores a larger configured size.
@@ -88,6 +89,28 @@ public final class RuntimeLink: @unchecked Sendable {
         public let surface: IOSurfaceRef
     }
 
+    struct QuadPose {
+        let orientation: SIMD4<Float>
+        let position: SIMD3<Float>
+    }
+
+    struct QuadGeometry {
+        static let byteCount = 104
+        let flags: UInt32
+        let visibility: UInt32
+        let size: SIMD2<Float>
+        let poses: [QuadPose]
+
+        func visible(in eye: Int) -> Bool {
+            visibility == 0 || visibility == UInt32(eye + 1)
+        }
+    }
+
+    struct FrameQuad {
+        let image: FrameView
+        let geometry: QuadGeometry
+    }
+
     public struct Frame {
         public let frameNumber: UInt64
         public let displayTime: Int64
@@ -95,6 +118,8 @@ public final class RuntimeLink: @unchecked Sendable {
         /// it located the views rendered into this frame.
         public let questTrackingTimestampNanoseconds: UInt64
         public let views: [FrameView]
+        let fovs: [SIMD4<Float>]
+        let quads: [FrameQuad]
     }
 
     struct FrameReadyHeader {
@@ -104,6 +129,7 @@ public final class RuntimeLink: @unchecked Sendable {
         let displayTime: Int64
         let questTrackingTimestampNanoseconds: UInt64
         let viewCount: UInt32
+        let quadCount: Int
     }
 
     public struct Swapchain {
@@ -987,34 +1013,56 @@ public final class RuntimeLink: @unchecked Sendable {
 
     private func handleFrameReady(_ payload: Data) -> Bool {
         guard let header = Self.frameReadyHeader(from: payload) else { return false }
-        var views: [FrameView] = []
-        for index in 0..<Int(header.viewCount) {
-            let base = FrameReadyHeader.byteCount + index * 76
+        func image(at base: Int) -> FrameView? {
             let swapchainId = payload.readU64(at: base)
             let imageIndex = payload.readU32(at: base + 8)
-            let imageArrayIndex = payload.readU32(at: base + 12)
-            let rect = (
-                x: Int32(bitPattern: payload.readU32(at: base + 16)),
-                y: Int32(bitPattern: payload.readU32(at: base + 20)),
-                width: Int32(bitPattern: payload.readU32(at: base + 24)),
-                height: Int32(bitPattern: payload.readU32(at: base + 28)))
             guard let swapchain = swapchains[swapchainId],
-                  imageIndex < UInt32(swapchain.surfaces.count) else {
-                return false
-            }
-            views.append(FrameView(
+                  imageIndex < UInt32(swapchain.surfaces.count) else { return nil }
+            return FrameView(
                 swapchainId: swapchainId,
                 dxgiFormat: swapchain.dxgiFormat,
                 imageIndex: imageIndex,
-                imageArrayIndex: imageArrayIndex,
-                rect: rect,
-                surface: swapchain.surfaces[Int(imageIndex)]))
+                imageArrayIndex: payload.readU32(at: base + 12),
+                rect: (
+                    x: Int32(bitPattern: payload.readU32(at: base + 16)),
+                    y: Int32(bitPattern: payload.readU32(at: base + 20)),
+                    width: Int32(bitPattern: payload.readU32(at: base + 24)),
+                    height: Int32(bitPattern: payload.readU32(at: base + 28))),
+                surface: swapchain.surfaces[Int(imageIndex)])
+        }
+
+        var views: [FrameView] = []
+        var fovs: [SIMD4<Float>] = []
+        for index in 0..<Int(header.viewCount) {
+            let base = FrameReadyHeader.byteCount + index * 76
+            if payload.readU64(at: base) != 0 {
+                guard let view = image(at: base) else { return false }
+                views.append(view)
+            }
+            if header.quadCount > 0 {
+                let fov = Self.frameVector(in: payload, at: base + 60)
+                guard fov.x.isFinite, fov.y.isFinite, fov.z.isFinite, fov.w.isFinite,
+                      fov.x < fov.y, fov.w < fov.z else { return false }
+                fovs.append(fov)
+            }
+        }
+        guard views.count == Int(header.viewCount) ||
+                (views.isEmpty && header.viewCount == 2 && header.quadCount > 0)
+        else { return false }
+
+        var quads: [FrameQuad] = []
+        let quadStart = FrameReadyHeader.byteCount + Int(header.viewCount) * 76 + 4
+        for index in 0..<header.quadCount {
+            let base = quadStart + index * QuadGeometry.byteCount
+            guard let view = image(at: base),
+                  let geometry = Self.quadGeometry(in: payload, at: base) else { return false }
+            quads.append(FrameQuad(image: view, geometry: geometry))
         }
         let frame = Frame(
             frameNumber: header.frameNumber,
             displayTime: header.displayTime,
             questTrackingTimestampNanoseconds: header.questTrackingTimestampNanoseconds,
-            views: views)
+            views: views, fovs: fovs, quads: quads)
         guard let onFrame else {
             markFrameConsumed(header.frameNumber)
             return true
@@ -1058,15 +1106,54 @@ public final class RuntimeLink: @unchecked Sendable {
     static func frameReadyHeader(from payload: Data) -> FrameReadyHeader? {
         guard payload.count >= FrameReadyHeader.byteCount else { return nil }
         let viewCount = payload.readU32(at: 24)
-        guard viewCount > 0, viewCount <= 2,
-              payload.count == FrameReadyHeader.byteCount + Int(viewCount) * 76 else {
-            return nil
+        guard viewCount > 0, viewCount <= 2 else { return nil }
+        let viewEnd = FrameReadyHeader.byteCount + Int(viewCount) * 76
+        var quadCount = 0
+        if payload.count != viewEnd {
+            guard viewCount == 2, payload.count >= viewEnd + 4 else { return nil }
+            quadCount = Int(payload.readU32(at: viewEnd))
+            guard (1...16).contains(quadCount),
+                  payload.count == viewEnd + 4 + quadCount * QuadGeometry.byteCount
+            else { return nil }
         }
         return FrameReadyHeader(
             frameNumber: payload.readU64(at: 0),
             displayTime: Int64(bitPattern: payload.readU64(at: 8)),
             questTrackingTimestampNanoseconds: payload.readU64(at: 16),
-            viewCount: viewCount)
+            viewCount: viewCount, quadCount: quadCount)
+    }
+
+    private static func frameVector(in payload: Data, at base: Int) -> SIMD4<Float> {
+        SIMD4<Float>(
+            Float(bitPattern: payload.readU32(at: base)),
+            Float(bitPattern: payload.readU32(at: base + 4)),
+            Float(bitPattern: payload.readU32(at: base + 8)),
+            Float(bitPattern: payload.readU32(at: base + 12)))
+    }
+
+    static func quadGeometry(in payload: Data, at base: Int) -> QuadGeometry? {
+        guard base >= 0, payload.count - base >= QuadGeometry.byteCount else { return nil }
+        let flags = payload.readU32(at: base + 32)
+        let visibility = payload.readU32(at: base + 36)
+        let size = SIMD2(
+            Float(bitPattern: payload.readU32(at: base + 40)),
+            Float(bitPattern: payload.readU32(at: base + 44)))
+        guard flags & ~7 == 0, visibility <= 2,
+              size.x.isFinite, size.y.isFinite, size.x > 0, size.y > 0 else { return nil }
+        var poses: [QuadPose] = []
+        for eye in 0..<2 {
+            let offset = base + 48 + eye * 28
+            let orientation = frameVector(in: payload, at: offset)
+            let position = SIMD3(
+                Float(bitPattern: payload.readU32(at: offset + 16)),
+                Float(bitPattern: payload.readU32(at: offset + 20)),
+                Float(bitPattern: payload.readU32(at: offset + 24)))
+            guard (0.98...1.02).contains(simd_length(orientation)),
+                  position.x.isFinite, position.y.isFinite, position.z.isFinite
+            else { return nil }
+            poses.append(QuadPose(orientation: orientation, position: position))
+        }
+        return QuadGeometry(flags: flags, visibility: visibility, size: size, poses: poses)
     }
 
     /// BGRA uses CoreVideo's zero-copy Metal view; RGBA uses an IOSurface

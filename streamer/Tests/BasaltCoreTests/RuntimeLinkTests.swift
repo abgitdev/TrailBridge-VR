@@ -204,6 +204,31 @@ final class RuntimeLinkTests: XCTestCase {
         XCTAssertNil(RuntimeLink.frameReadyHeader(from: payload))
     }
 
+    func testFrameReadyQuadTrailerAndEyePoses() throws {
+        var payload = Data(repeating: 0, count: 28 + 2 * 76)
+        payload[24] = 2
+        payload.appendTestU32(1)
+        let base = payload.count
+        payload.append(Data(repeating: 0, count: 32))
+        payload.appendTestU32(6)
+        payload.appendTestU32(2)
+        for value: Float in [1.25, 0.5, 0, 0, 0, 1, 0.032, 0, -2, 0, 0, 0, 1, -0.032, 0, -2] {
+            payload.appendTestU32(value.bitPattern)
+        }
+        XCTAssertEqual(RuntimeLink.frameReadyHeader(from: payload)?.quadCount, 1)
+        let quad = try XCTUnwrap(RuntimeLink.quadGeometry(in: payload, at: base))
+        XCTAssertEqual(quad.flags, 6)
+        XCTAssertEqual(quad.size, SIMD2(1.25, 0.5))
+        XCTAssertFalse(quad.visible(in: 0))
+        XCTAssertTrue(quad.visible(in: 1))
+        XCTAssertEqual(quad.poses[0].orientation, SIMD4(0, 0, 0, 1))
+        XCTAssertEqual(quad.poses[0].position, SIMD3(0.032, 0, -2))
+        XCTAssertEqual(quad.poses[1].position, SIMD3(-0.032, 0, -2))
+        XCTAssertNil(RuntimeLink.frameReadyHeader(from: Data(payload.dropLast())))
+        payload[base + 36] = 3
+        XCTAssertNil(RuntimeLink.quadGeometry(in: payload, at: base))
+    }
+
     func testAsynchronousFrameCompletionsAreAcknowledgedInOrder() {
         var completed: Set<UInt64> = [2]
         var lastAcknowledged: UInt64 = 0

@@ -23,7 +23,7 @@
  * starts at byte offset 128: legacy v9 DLLs read only 127 bytes and reject a
  * fifth field. New readers accept both padded and compact forms. Publish the
  * file atomically only after ALVR negotiation; its existence releases launch.
- * This file extension changes no socket payload, so protocol v9 is retained.
+ * This file extension is independent of the socket protocol version.
  *
  * Framing, all little-endian, no padding (fields are written sequentially,
  * not as C structs):
@@ -53,6 +53,11 @@
  *       s32 rect_x, s32 rect_y, s32 rect_width, s32 rect_height,
  *       f32 orientation[4] (xyzw), f32 position[3],
  *       f32 fov_left, f32 fov_right, f32 fov_up, f32 fov_down
+ *     Both swapchain IDs are zero for quad-only frames (FOV still present).
+ *     If quads are present, append u32 quad_count, per quad in layer order:
+ *       the same 32-byte image descriptor as a view, followed by
+ *       u32 layer_flags, u32 eye_visibility, f32 width_m, f32 height_m,
+ *       for each eye: f32 orientation[4] (xyzw), f32 position[3] (eye-from-quad)
  *   FRAME_CONSUMED (daemon → runtime; sent after asynchronous Metal source read)
  *     u64 frame_number
  *   HEAD_POSE (daemon → runtime; latest sample wins)
@@ -80,7 +85,7 @@
  *     u32 reason (BASALT_TEARDOWN_*)
  */
 
-#define BASALT_CONTROL_PROTOCOL_VERSION 9u
+#define BASALT_CONTROL_PROTOCOL_VERSION 10u
 #define BASALT_CONTROL_TOKEN_LENGTH 32u
 #define BASALT_CONTROL_MAX_MESSAGE_LENGTH 4096u
 /* Per-eye view size bounds. The maximum is also the runtime's advertised and

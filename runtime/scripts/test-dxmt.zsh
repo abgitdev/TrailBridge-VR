@@ -416,6 +416,8 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
     # smoke connects to a native daemon which validates the hello/token
     # handshake, looks up every registered swapchain IOSurface, and requires
     # a fence-confirmed FrameReady plus clean teardown.
+    # Expect 1 array frame, 20 loop frames (including the mixed frame),
+    # 2 quad-only frames, and 2 flipped-rect projection frames.
     cc -O2 -Wall -Wextra -framework IOSurface -framework CoreFoundation \
         -o "${probe_dir}/basalt_control_test_daemon" \
         "${runtime_dir}/tests/native/basalt_control_test_daemon.c"
@@ -423,14 +425,14 @@ if [[ -f ${fork_install}/x86_64-windows/d3d11.dll && -f ${fork_install}/x86_64-u
         BASALT_EXPECT_HEAD_POSE=1 \
         BASALT_EXPECT_VIEW_WIDTH=1152 BASALT_EXPECT_VIEW_HEIGHT=1216 -- \
         "${probe_dir}/basalt_control_test_daemon" \
-        --expect-frames 21 --verify-clears --frame-delay-ms 25 \
+        --expect-frames 25 --verify-clears --frame-delay-ms 25 \
         --view-width 1152 --view-height 1216
     # Above the 1680x1760 the runtime once capped at: Quest 3's own panel size.
     run_control_gate "control-socket 2064x2208" \
         BASALT_EXPECT_HEAD_POSE=1 \
         BASALT_EXPECT_VIEW_WIDTH=2064 BASALT_EXPECT_VIEW_HEIGHT=2208 -- \
         "${probe_dir}/basalt_control_test_daemon" \
-        --expect-frames 21 --verify-clears --frame-delay-ms 25 \
+        --expect-frames 25 --verify-clears --frame-delay-ms 25 \
         --view-width 2064 --view-height 2208
 
     # The production streamer's RuntimeLink, not just the C test daemon, must
