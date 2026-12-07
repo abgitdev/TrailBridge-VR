@@ -73,15 +73,22 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 ## Screenshots
 
 <p align="center">
-  <img src=".github/assets/screenshot-learning.png" width="70%" alt="Learning: a guide from a new Mac to the first game">
+  <img src=".github/assets/screenshot-learning.webp" width="70%" alt="Learning: a guide from a new Mac to the first game">
 </p>
 <p align="center">
-  <img src=".github/assets/screenshot-library.png" width="49%" alt="Library: add a game from Steam or from a folder">
-  <img src=".github/assets/screenshot-steam.png" width="49%" alt="Steam: sign in inside Steam's own window">
+  <img src=".github/assets/screenshot-learning-step.webp" width="49%" alt="Learning points at the next control: here, the two ways to add a game">
+  <img src=".github/assets/screenshot-setup.webp" width="49%" alt="Setup: what this Mac still needs, with a button for each step">
 </p>
 <p align="center">
-  <img src=".github/assets/screenshot-stream.png" width="49%" alt="Stream: settings for the next launch and live session statistics">
-  <img src=".github/assets/screenshot-settings.png" width="49%" alt="Settings: connection, quality presets and game audio">
+  <img src=".github/assets/screenshot-library.webp" width="49%" alt="Library: add a game from Steam or from a folder">
+  <img src=".github/assets/screenshot-steam.webp" width="49%" alt="Steam: sign in inside Steam's own window">
+</p>
+<p align="center">
+  <img src=".github/assets/screenshot-stream.webp" width="49%" alt="Stream: settings for the next launch and live session statistics">
+  <img src=".github/assets/screenshot-headset.webp" width="49%" alt="Headset: the USB connection and the ALVR client">
+</p>
+<p align="center">
+  <img src=".github/assets/screenshot-settings.webp" width="45%" alt="Settings: 10 languages, connection, quality presets and game audio">
 </p>
 
 ## Tested setup
