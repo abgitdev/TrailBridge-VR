@@ -24,6 +24,7 @@ void require(bool value, const char* message) {
 basalt::HeadPoseLatch headLatch;
 const char kOldHeader[] = "type,frame,timestamp,text,wait_enter,budget_wait,wait_exit,predicted_display,begin,end_enter,end_exit,end_display_time,end_result,layer_count,projection_layers,quad_layers,other_layers,haveFrameViews,controlFrameReady,left_swapchain,left_image,left_slice,left_width,left_height,right_swapchain,right_image,right_slice,right_width,right_height,head_tracked,head_age,left_active,left_age,right_active,right_age,gpu_fence_wait,consume_wait,control_frame";
 std::vector<uint64_t> frameTags;
+uint32_t frameQuads = 0;
 // Stands in for the head sample of the eye poses xrLocateViews returned for
 // the frame being ended; zero when the frame did not locate views.
 constexpr uint64_t kLocatedViewsTimestamp = 77;
@@ -102,7 +103,8 @@ void frames() {
         end.displayTime = state.predictedDisplayTime;
         end.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         end.layers = layers;
-        end.layerCount = i == 0 || i == 4 ? 0 : i == 3 ? 2 : 1;
+        end.layerCount = i == 0 || i == 4 ? 0 : i == 1 || i == 3 ? 2 : 1;
+        quad.size = i == 1 ? XrExtent2Df{0, 2} : XrExtent2Df{1, 2};
         quad.subImage.swapchain = i == 2
             ? reinterpret_cast<XrSwapchain>(uintptr_t(7)) : eyes[0].subImage.swapchain;
         if (i == 2) end.layers = &layers[1];
@@ -114,7 +116,9 @@ void frames() {
             end.layers = layers;
         }
         const size_t tagsBefore = frameTags.size();
+        frameQuads = 0;
         require(endFrame(session, &end) == XR_SUCCESS, "end frame");
+        require(frameQuads == (i == 2 || i == 3 ? 1u : 0u), "a quad without area is left out of its frame");
         const bool submitted = i != 0 && i != 4;
         require(frameTags.size() == tagsBefore + (submitted ? 1 : 0), "projection and quad frames are handed over");
         if (submitted) {
@@ -172,8 +176,9 @@ ControlPoseTag controlFramePoseTag(XrSession, XrTime time, const ControlPoseTag&
     return tag;
 }
 void controlEndFramePose(XrSession, XrTime time) { headLatch.endFrame(time); }
-bool resolveFrameQuad(XrSession, XrTime, XrSpace, const XrPosef& pose, XrSpace,
+bool resolveFrameQuad(XrSession quadSession, XrTime, XrSpace, const XrPosef& pose, XrSpace,
                       ControlFrameView*, XrPosef* eyeFromQuad) {
+    isSessionFocused(quadSession);
     eyeFromQuad[0] = eyeFromQuad[1] = pose;
     return true;
 }
@@ -190,6 +195,7 @@ void controlFrameReady(int64_t, const ControlPoseTag& tag, const ControlFrameVie
                 quads[0].size.width == 1 && quads[0].size.height == 2,
                 "mixed RGBA and quad-only BC1 descriptors");
     }
+    frameQuads = quadCount;
     frameTags.push_back(tag.questTimestamp);
 }
 }
@@ -264,9 +270,9 @@ int main(int argc, char** argv) {
     }
     unsigned count = 0, stale = 0, late = 0, invalidHead = 0, validHead = 0, otherLayer = 0;
     bool header = false, version = false, clock = false;
-    const unsigned total[] = {0, 1, 1, 2, 0, 1};
+    const unsigned total[] = {0, 2, 1, 2, 0, 1};
     const unsigned projections[] = {0, 1, 0, 1, 0, 1};
-    const unsigned quads[] = {0, 0, 1, 1, 0, 0};
+    const unsigned quads[] = {0, 1, 1, 1, 0, 0};
     while (std::getline(file, line)) {
         if (line == "# trailbridge_frame_trace_version=1") version = true;
         if (line.find("# clock_utc_unix_us=") == 0) clock = true;

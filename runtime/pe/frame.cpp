@@ -28,6 +28,7 @@ constexpr size_t kEventCapacity = 16;
 #endif
 
 SRWLOCK gLifecycleLock = SRWLOCK_INIT;
+std::atomic<DWORD> gQuadResolveThread{0};
 CONDITION_VARIABLE gFrameCondition = CONDITION_VARIABLE_INIT;
 XrInstance gLifecycleInstance = XR_NULL_HANDLE;
 XrSession gLifecycleSession = XR_NULL_HANDLE;
@@ -309,10 +310,16 @@ XrResult XRAPI_CALL requestDisplayRefreshRate(
 }
 
 bool isSessionFocused(XrSession session) {
-    AcquireSRWLockShared(&gLifecycleLock);
+    const bool lockHeld =
+        gQuadResolveThread.load(std::memory_order_relaxed) == GetCurrentThreadId();
+    if (!lockHeld) {
+        AcquireSRWLockShared(&gLifecycleLock);
+    }
     const bool focused = lifecycleMatchesLocked(session) &&
                          gSessionState == XR_SESSION_STATE_FOCUSED;
-    ReleaseSRWLockShared(&gLifecycleLock);
+    if (!lockHeld) {
+        ReleaseSRWLockShared(&gLifecycleLock);
+    }
     return focused;
 }
 
@@ -530,10 +537,6 @@ XrResult validateQuadLayer(
     if (XR_FAILED(result)) {
         return result;
     }
-    if (!std::isfinite(layer->size.width) || !std::isfinite(layer->size.height) ||
-        layer->size.width <= 0 || layer->size.height <= 0) {
-        return XR_ERROR_VALIDATION_FAILURE;
-    }
     output->image.swapchainId = reinterpret_cast<uintptr_t>(layer->subImage.swapchain);
     output->image.imageIndex = lastReleasedIndex;
     output->image.imageArrayIndex = layer->subImage.imageArrayIndex;
@@ -542,6 +545,11 @@ XrResult validateQuadLayer(
     output->visibility = layer->eyeVisibility;
     output->flags = layer->layerFlags;
     return XR_SUCCESS;
+}
+
+bool quadHasArea(const XrExtent2Df& size) {
+    return std::isfinite(size.width) && std::isfinite(size.height) &&
+           size.width > 0 && size.height > 0;
 }
 
 }  // namespace
@@ -982,8 +990,10 @@ XrResult endFrameImpl(
             haveFrameViews = true;
         } else if (layer->type == XR_TYPE_COMPOSITION_LAYER_QUAD) {
             const auto* quad = reinterpret_cast<const XrCompositionLayerQuad*>(layer);
-            quadLayers[quadCount] = quad;
-            layerResult = validateQuadLayer(session, quad, &quads[quadCount++]);
+            layerResult = validateQuadLayer(session, quad, &quads[quadCount]);
+            if (XR_SUCCEEDED(layerResult) && quadHasArea(quad->size)) {
+                quadLayers[quadCount++] = quad;
+            }
         } else {
             // Extension layers wait for the native compositor.
             layerResult = XR_ERROR_LAYER_INVALID;
@@ -995,6 +1005,7 @@ XrResult endFrameImpl(
     }
 
     uint32_t resolvedCount = 0;
+    gQuadResolveThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     for (uint32_t index = 0; index < quadCount; ++index) {
         const auto* quad = quadLayers[index];
         auto& submission = quads[index];
@@ -1003,6 +1014,7 @@ XrResult endFrameImpl(
             quads[resolvedCount++] = submission;
         }
     }
+    gQuadResolveThread.store(0, std::memory_order_relaxed);
     const bool submitFrame = haveFrameViews || resolvedCount > 0;
 
     gFrameBegun = false;
