@@ -93,6 +93,9 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
 | Connection | USB cable and Wi‑Fi |
 | Games | PC VR games from Steam |
 
+**The games below were checked in the headset with the versions available on 7 December 2026.**
+A later update from a game's developer can stop the game from starting or change how it works.
+
 | Game | Runs through | Notes |
 |---|---|---|
 | BRUTALISTICK VR | OpenComposite (OpenVR) | |
