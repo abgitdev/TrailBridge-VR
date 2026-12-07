@@ -1726,7 +1726,9 @@ final class BasaltAppModel: ObservableObject {
             runningGame = gameLog
             // The hints go by GStreamer as the game found it, even when it is
             // installed while the game runs.
-            if let id = openSession?.record.id { knownErrors.gameStarted(in: id, gStreamer: gStreamer) }
+            if let id = openSession?.record.id {
+                knownErrors.gameStarted(in: id, gStreamer: gStreamer, openVRBadge: openVRBadges[profileName])
+            }
             gameFocusKeeper.start(
                 gamePID: game.processIdentifier,
                 headsetConnected: { [weak self] in self?.console.headsetDisconnected == false },

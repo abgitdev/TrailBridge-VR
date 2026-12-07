@@ -122,6 +122,7 @@ public struct KnownErrorScanner: Sendable {
         /// The data folder whose history has the session's record.
         let dataRoot: URL
         var gStreamer: GStreamerInstallation?
+        var usesOpenXR = false
         var runtimeConnected = false
         /// When the app stopped the session and began to shut its Wine down.
         var stoppedAt: ContinuousClock.Instant?
@@ -174,8 +175,10 @@ public struct KnownErrorScanner: Sendable {
         sources = sources.filter { $0.value.session != session }
     }
 
-    public mutating func gameStarted(in session: UUID, gStreamer: GStreamerInstallation) {
+    public mutating func gameStarted(in session: UUID, gStreamer: GStreamerInstallation,
+                                     openVRBadge: OpenVRBadgeState? = nil) {
         sessions[session]?.gStreamer = gStreamer
+        sessions[session]?.usesOpenXR = openVRBadge == .openXR
     }
 
     /// The app stops `session` and shuts its Wine down: lines its pipes got
@@ -227,6 +230,7 @@ public struct KnownErrorScanner: Sendable {
         let hints = rules.indices.filter { index in
             let rule = rules[index]
             guard state.matched.contains(index), !given.contains(rule.key) else { return false }
+            if state.usesOpenXR && rule.key == .modelHintOpenVR { return false }
             switch rule.condition {
             case nil: break
             case .gStreamerMissing?: guard state.gStreamer == .missing else { return false }

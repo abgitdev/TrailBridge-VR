@@ -4,6 +4,9 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- Unity games configured to start through OpenXR, such as DIG VR, show as ready even when they
+  ship an OpenVR DLL. OpenVR Support is still available from the game menu for manual use.
+
 - OpenXR quad layers now render in the headset, including standalone game menus and intros,
   in-game HUDs, and OpenComposite overlays backed by BC1 textures.
 

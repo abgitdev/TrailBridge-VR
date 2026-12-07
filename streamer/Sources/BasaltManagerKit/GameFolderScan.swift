@@ -198,6 +198,7 @@ public struct GameFolderScan: Equatable, Sendable {
     /// helpers. Hidden files and folders are left out.
     public let executables: [GameFolderExecutable]
     public let hints: [GameFolderHint]
+    private let openXRExecutables: Set<String>
     /// Why the folder cannot be added, or nil when it can.
     public let refusal: GameFolderRefusal?
     /// The folder's name, offered as the game's title; empty when the name
@@ -212,7 +213,9 @@ public struct GameFolderScan: Equatable, Sendable {
         let executables = Self.executables(in: inventory)
         self.inventory = inventory
         self.executables = executables
-        hints = Self.hints(in: inventory, executables: executables)
+        let hints = Self.hints(in: inventory, executables: executables)
+        self.hints = hints
+        openXRExecutables = hints.contains(.openVR) ? Self.openXRExecutables(in: inventory, executables: executables) : []
         refusal = Self.refusal(for: inventory, executables: executables)
         suggestedTitle = Self.suggestedTitle(forFolderNamed: folderName)
         destinationFolderName = Self.destinationFolderName(forFolderNamed: folderName)
@@ -231,6 +234,23 @@ public struct GameFolderScan: Equatable, Sendable {
     /// Preselected in the sheet. Nil when no file looks like the game, so
     /// the user picks one from the other files on purpose.
     public var suggestedExecutable: GameFolderExecutable? { gameExecutables.first }
+
+    public func hints(forExecutable id: String?) -> [GameFolderHint] {
+        guard let id, openXRExecutables.contains(id) else { return hints }
+        return hints.filter { $0 != .openVR }
+    }
+
+    private static func openXRExecutables(in inventory: GameFolderInventory,
+                                         executables: [GameFolderExecutable]) -> Set<String> {
+        let configs = Set(inventory.files.lazy.filter {
+            $0.path.hasSuffix("/boot.config")
+        }.map { inventory.source.appendingPathComponent($0.path) })
+        return Set(executables.filter {
+            let executable = inventory.source.appendingPathComponent($0.path)
+            return configs.contains(UnityVRStartup.bootConfig(for: executable))
+                && UnityVRStartup.usesOpenXR(executable: executable, in: inventory.source)
+        }.map(\.id))
+    }
 }
 
 extension GameFolderScan {

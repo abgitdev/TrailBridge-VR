@@ -827,6 +827,7 @@ final class StringsDE: LocalizationTable {
         .openVRSelectDLL: "Spiel-DLL wählen",
         .openVROn: "Ein",
         .openVRExplanation: "Für SteamVR/OpenVR-Spiele wie BRUTALISTICK VR nötig. Nutzt OpenComposite, ein eigenständiges GPL-3.0-Projekt.",
+        .openVRUseOpenXR: "Dieses Spiel nutzt OpenXR. Lass die OpenVR-Unterstützung normalerweise ausgeschaltet.",
         .openVRLockedWhileRunning: "Solange Steam oder ein Spiel läuft, lässt sich die OpenVR-Unterstützung nicht ändern. Das Schließen des Steam-Fensters beendet Steam nicht – klicke auf „Stoppen“.",
         .openVRSelected: "Gilt für %1$@. Eine andere Spiel-DLL kann unter „Details“ gewählt werden.",
         .openVRNoDLL: "Im Spielordner dieses Profils wurde keine openvr_api.dll gefunden. Native OpenXR-Spiele brauchen OpenComposite nicht.",

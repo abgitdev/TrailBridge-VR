@@ -105,7 +105,7 @@ struct AddGameFolderSheet: View {
                 if let refusal = result.scan.refusal {
                     FolderNotice(text: refusal.message, kind: .problem)
                 }
-                ForEach(Array(result.scan.hints.enumerated()), id: \.offset) { _, hint in
+                ForEach(Array(result.scan.hints(forExecutable: executableID).enumerated()), id: \.offset) { _, hint in
                     FolderNotice(text: hint.message, kind: hint == .openVR ? .info : .warning)
                 }
             }

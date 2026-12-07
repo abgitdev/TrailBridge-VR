@@ -72,6 +72,12 @@ final class KnownErrorHintTests: XCTestCase {
         XCTAssertEqual(Recording().hints(gameLog: excerpt("DllNotFoundException: GfxPluginNativeRenderer")), [])
     }
 
+    func testUnityOpenXRDoesNotSuggestOpenCompositeForOpenVRErrors() {
+        let recording = Recording()
+        recording.scanner.gameStarted(in: recording.session, gStreamer: .missing, openVRBadge: .openXR)
+        XCTAssertEqual(recording.hints(gameLog: excerpt(openVRNotLoaded)), [])
+    }
+
     func testAnOpenXRStartTheRuntimeRefusedIsHintedOnlyWhenNoRuntimeConnected() {
         // What the runtime prints to the game's output as it refuses
         // xrCreateInstance (runtime/pe/runtime.cpp).

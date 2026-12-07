@@ -17,6 +17,7 @@ struct OpenVRSupportSheet: View {
     @State private var runtimeConfigured = false
     @State private var details = false
     @State private var inspectedTargets = false
+    @State private var prefersOpenXR = false
 
     private var locked: Bool { isBusy || model.sessionState.isActive }
     private var enabled: Bool { runtimeConfigured || installed }
@@ -24,6 +25,7 @@ struct OpenVRSupportSheet: View {
     private var status: String {
         if !inspectedTargets { return L(.openVRNotChecked) }
         if error != nil { return L(.openVRUnavailable) }
+        if prefersOpenXR { return L(.openVRNotNeeded) }
         if runtimeConfigured { return installed ? L(.environmentInstalled) : L(.environmentNotInstalled) }
         if targets.isEmpty { return L(.openVRNotNeeded) }
         if selected == nil { return L(.openVRSelectDLL) }
@@ -37,28 +39,18 @@ struct OpenVRSupportSheet: View {
                     HStack {
                         Chip(text: isBusy ? L(.openVRProgress) : status,
                              kind: isBusy ? .progress : error != nil ? .failed
-                             : !inspectedTargets ? .unverified : installed ? .success : selected == nil && !targets.isEmpty ? .warning : .neutral)
+                             : !inspectedTargets ? .unverified : installed ? .success : !prefersOpenXR && selected == nil && !targets.isEmpty ? .warning : .neutral)
                         Spacer(minLength: 8)
-                        LearningHelpBadgeButton(badge: .openVR)
+                        if !prefersOpenXR { LearningHelpBadgeButton(badge: .openVR) }
                     }
-                    Toggle(isOn: Binding(get: { enabled }, set: { enabled in
-                        if enabled {
-                            if let artifact { install(artifact) }
-                            else { confirmingDownload = true }
-                        } else { uninstall() }
-                    })) {
-                        Text(L(.openVRTitle)).font(TB.Typography.cardTitle)
-                        Text(enabled ? L(.openVROn) : L(.streamFilterOff)).foregroundStyle(TB.textSecondary)
+                    if !prefersOpenXR {
+                        supportToggle
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.large)
-                    .padding(.vertical, 8)
-                    .disabled(locked || !canToggle)
-                    Text(L(.openVRExplanation))
+                    Text(L(prefersOpenXR ? .openVRUseOpenXR : .openVRExplanation))
                         .tbFormFooterStyle()
                     // Steam started by the app keeps the switch locked, and
                     // closing its window only hides it: say so and offer Stop.
-                    if model.sessionState.isActive && !isBusy {
+                    if model.sessionState.isActive && !isBusy && (!prefersOpenXR || details) {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(L(.openVRLockedWhileRunning))
                                 .foregroundStyle(TB.warningText)
@@ -69,17 +61,18 @@ struct OpenVRSupportSheet: View {
                                 .fixedSize()
                         }
                     }
-                    if targets.count > 1, let selected {
+                    if !prefersOpenXR, targets.count > 1, let selected {
                         Text(L(.openVRSelected, relativePath(selected)))
                             .tbFormFooterStyle()
                     }
-                    if targets.isEmpty && !runtimeConfigured && error == nil {
+                    if targets.isEmpty && !runtimeConfigured && !prefersOpenXR && error == nil {
                         Text(L(.openVRNoDLL))
                             .tbFormFooterStyle()
                     }
                 }
                 DisclosureGroup(L(.commonDetails), isExpanded: $details) {
                     LabeledContent(L(.openVRStatus), value: status)
+                    if prefersOpenXR { supportToggle }
                     if !targets.isEmpty {
                         Picker(L(.openVRGameDLL), selection: $selected) {
                             Text(L(.openVRChooseDLL)).tag(URL?.none)
@@ -146,6 +139,22 @@ struct OpenVRSupportSheet: View {
         .sheet(isPresented: $confirmingDownload) { downloadConfirmation }
     }
 
+    private var supportToggle: some View {
+        Toggle(isOn: Binding(get: { enabled }, set: { enabled in
+            if enabled {
+                if let artifact { install(artifact) }
+                else { confirmingDownload = true }
+            } else { uninstall() }
+        })) {
+            Text(L(.openVRTitle)).font(TB.Typography.cardTitle)
+            Text(enabled ? L(.openVROn) : L(.streamFilterOff)).foregroundStyle(TB.textSecondary)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.large)
+        .padding(.vertical, 8)
+        .disabled(locked || !canToggle)
+    }
+
     private var downloadConfirmation: some View {
         SheetScaffold(symbol: "arrow.down.circle", title: L(.openVRDownloadTitle)) {
             ScrollView {
@@ -178,6 +187,7 @@ struct OpenVRSupportSheet: View {
     }
 
     private func refresh() {
+        prefersOpenXR = model.manager.usesUnityOpenXR(profileName: profile.name)
         defer { inspectedTargets = true }
         do {
             let saved = try model.manager.loadProfile(profile.name)
@@ -187,14 +197,16 @@ struct OpenVRSupportSheet: View {
             } else {
                 targets = try model.manager.openVRTargets(profileName: profile.name)
             }
+            let installedTarget = runtimeConfigured ? nil : targets.first {
+                (try? model.manager.isOpenComposite(at: $0)) == true
+            }
             if let selected, !targets.contains(selected) { self.selected = nil }
             if selected == nil {
-                selected = runtimeConfigured ? targets.first : targets.first(where: {
-                    (try? model.manager.isOpenComposite(at: $0)) == true
-                }) ?? targets.first
+                selected = installedTarget ?? targets.first
             }
             error = nil
             inspectSelection()
+            if installedTarget != nil || installed { prefersOpenXR = false }
         } catch { self.error = error.localizedDescription }
     }
 

@@ -370,6 +370,7 @@ struct AddGameSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedBottle = ""
     @State private var executable: URL?
+    @State private var usesOpenXR = false
     @State private var name = ""
     @State private var source = LaunchSource.direct
     @State private var arguments = ""
@@ -442,12 +443,14 @@ struct AddGameSheet: View {
                             .tbFormFooterStyle()
                     }
 
-                    Section {
-                        Label(L(.sheetOpenVRHelp),
-                              systemImage: "info.circle")
-                            .fixedSize(horizontal: false, vertical: true)
+                    if !usesOpenXR {
+                        Section {
+                            Label(L(.sheetOpenVRHelp),
+                                  systemImage: "info.circle")
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(TB.textSecondary)
                     }
-                    .foregroundStyle(TB.textSecondary)
                 }
                 .tbGroupedForm()
                 .disabled(isAdding)
@@ -485,6 +488,7 @@ struct AddGameSheet: View {
             startingAt: prefix.appendingPathComponent("drive_c", isDirectory: true))
         else { return }
         executable = url
+        usesOpenXR = UnityVRStartup.usesOpenXR(executable: url, in: url.deletingLastPathComponent())
         name = ManualGame.suggestedName(for: url)
         source = ManualGame.inferredSource(for: url)
     }

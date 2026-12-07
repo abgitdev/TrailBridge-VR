@@ -48,6 +48,58 @@ final class OpenVRBadgeStateTests: XCTestCase {
     func testGameDLLNeedsSetup() throws {
         let (manager, dll) = try fixture()
         try Data().write(to: dll)
+        XCTAssertFalse(manager.usesUnityOpenXR(profileName: "game"))
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
+    }
+
+    func testUnityOpenXRWithOpenVRDLLIsReady() throws {
+        let (manager, dll) = try fixture()
+        try Data().write(to: dll)
+        let config = try writeBootConfig(
+            "gfx-enable-gfx-jobs=1\r\nxrsdk-pre-init-library=UnityOpenXR\r\n", nextTo: dll)
+
+        XCTAssertTrue(manager.usesUnityOpenXR(profileName: "game"))
+        let state = try OpenVRBadgeState.inspect(profileName: "game", manager: manager)
+        XCTAssertEqual(state, .openXR)
+        XCTAssertEqual(OpenVRStatusChip.presentation(for: state).text, "READY")
+        XCTAssertEqual(try manager.openVRTargets(profileName: "game"), [dll])
+
+        let root = config.deletingLastPathComponent().deletingLastPathComponent()
+        let importRoot = manager.paths.root.deletingLastPathComponent().appendingPathComponent("Import")
+        try FileManager.default.copyItem(at: root, to: importRoot)
+        let scan = GameFolderScan(inventory: try manager.inventoryGameFolder(importRoot))
+        XCTAssertTrue(scan.hints.contains(.openVR))
+        XCTAssertFalse(scan.hints(forExecutable: "Game.exe").contains(.openVR))
+    }
+
+    func testUnityOpenVRPreInitLibraryStillNeedsSetup() throws {
+        let (manager, dll) = try fixture()
+        try Data().write(to: dll)
+        try writeBootConfig("xrsdk-pre-init-library=XRSDKOpenVR\n", nextTo: dll)
+        XCTAssertFalse(manager.usesUnityOpenXR(profileName: "game"))
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
+    }
+
+    func testSteamProfileChecksTheResolvedUnityExecutable() throws {
+        let (manager, dll) = try fixture()
+        try Data().write(to: dll)
+        try writeBootConfig("xrsdk-pre-init-library=UnityOpenXR\n", nextTo: dll)
+        var profile = try manager.loadProfile("game")
+        profile.source = .steam
+        profile.executable = #"C:\Program Files (x86)\Steam\steam.exe"#
+        profile.arguments = ["-applaunch", "424242"]
+        try manager.saveProfile(profile)
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .openXR)
+    }
+
+    func testUnityBootConfigMustBelongToTheLaunchedExecutable() throws {
+        let (manager, dll) = try fixture()
+        try Data().write(to: dll)
+        try writeBootConfig("xrsdk-pre-init-library=UnityOpenXR\n", nextTo: dll)
+        var profile = try manager.loadProfile("game")
+        profile.executable = #"C:\Games\Test\Other.exe"#
+        try manager.saveProfile(profile)
+        XCTAssertFalse(manager.usesUnityOpenXR(profileName: "game"))
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
     }
 
@@ -68,6 +120,9 @@ final class OpenVRBadgeStateTests: XCTestCase {
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
         try FileManager.default.removeItem(at: dll)
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .none)
+        try writeBootConfig("xrsdk-pre-init-library=UnityOpenXR\n", nextTo: dll)
+        try (Data(bytes) + Data("OCOVR OpenComposite".utf8)).write(to: dll)
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .installed)
     }
 
     func testRuntimeModeReportsInstalledWhenItsFilesAreInPlace() throws {
@@ -100,6 +155,17 @@ final class OpenVRBadgeStateTests: XCTestCase {
         XCTAssertTrue(try manager.repairOpenComposite(profileName: "game"))
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .installed)
         XCTAssertEqual(try Data(contentsOf: gameDLL), original)
+    }
+
+    @discardableResult
+    private func writeBootConfig(_ contents: String, nextTo dll: URL) throws -> URL {
+        let root = dll.deletingLastPathComponent().deletingLastPathComponent()
+        try Data().write(to: root.appendingPathComponent("Game.exe"))
+        let folder = root.appendingPathComponent("Game_Data")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let config = folder.appendingPathComponent("boot.config")
+        try Data(contents.utf8).write(to: config)
+        return config
     }
 
     private func fixture() throws -> (BottleManager, URL) {

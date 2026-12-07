@@ -840,14 +840,14 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
         let text = switch state {
         case .installed: L(.libraryOpenVRReady)
         case .needsSetup: L(.libraryOpenVRSetup)
-        case .some(.none), nil: L(.libraryReady)
+        case .some(.none), .openXR, nil: L(.libraryReady)
         }
         let kind: Chip.Kind = presentation.showsCheckmark ? .success : .warning
         // The chip text is short capitals; VoiceOver gets a plain sentence.
         let spoken = switch state {
         case .installed: L(.libraryOpenVRReadyAccessibility)
         case .needsSetup: L(.libraryOpenVRSetupAccessibility)
-        case .some(.none), nil: L(.libraryReadyAccessibility)
+        case .some(.none), .openXR, nil: L(.libraryReadyAccessibility)
         }
         if presentation.help != nil {
             Button(action: presentOpenVR) {

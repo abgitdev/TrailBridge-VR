@@ -827,6 +827,7 @@ final class StringsJA: LocalizationTable {
         .openVRSelectDLL: "ゲームのDLLを選択",
         .openVROn: "オン",
         .openVRExplanation: "BRUTALISTICK VRなどのSteamVR/OpenVRゲームに必要です。GPL-3.0の独立したプロジェクト、OpenCompositeを使用します。",
+        .openVRUseOpenXR: "このゲームはOpenXRを使用します。通常はOpenVRサポートをオフのままにしてください。",
         .openVRLockedWhileRunning: "Steamやゲームの実行中はOpenVRサポートを変更できません。Steamのウインドウを閉じてもSteamは終了しません。「停止」をクリックしてください。",
         .openVRSelected: "%1$@に適用します。「詳細」で別のゲームDLLを選べます。",
         .openVRNoDLL: "このプロファイルのゲームフォルダにopenvr_api.dllが見つかりません。OpenXRに標準対応したゲームにはOpenCompositeは不要です。",

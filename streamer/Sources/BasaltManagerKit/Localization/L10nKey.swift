@@ -840,6 +840,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case openVRSelectDLL
     case openVROn
     case openVRExplanation
+    case openVRUseOpenXR
     case openVRLockedWhileRunning
     case openVRSelected
     case openVRNoDLL

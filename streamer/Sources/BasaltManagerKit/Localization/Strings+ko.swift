@@ -827,6 +827,7 @@ final class StringsKO: LocalizationTable {
         .openVRSelectDLL: "게임 DLL 선택",
         .openVROn: "켬",
         .openVRExplanation: "BRUTALISTICK VR 같은 SteamVR/OpenVR 게임에 필요해요. 별도의 GPL-3.0 프로젝트인 OpenComposite를 사용해요.",
+        .openVRUseOpenXR: "이 게임은 OpenXR을 사용해요. 일반적으로 OpenVR 지원은 꺼 두세요.",
         .openVRLockedWhileRunning: "Steam이나 게임이 실행 중일 때는 OpenVR 지원을 바꿀 수 없어요. Steam 창을 닫아도 Steam은 종료되지 않아요. ‘중지’를 클릭하세요.",
         .openVRSelected: "%1$@에 적용돼요. 세부 정보에서 다른 게임 DLL을 선택할 수 있어요.",
         .openVRNoDLL: "이 프로필의 게임 폴더에서 openvr_api.dll을 찾지 못했어요. OpenXR을 기본 지원하는 게임에는 OpenComposite가 필요 없어요.",

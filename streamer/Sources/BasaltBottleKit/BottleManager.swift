@@ -1390,6 +1390,13 @@ public final class BottleManager: @unchecked Sendable {
         try fileManager.removeItem(at: file)
     }
 
+    public func usesUnityOpenXR(profileName: String) -> Bool {
+        guard let root = try? hostGameRoot(profileName: profileName),
+              let executable = launchedExecutable(profileName: profileName, gameRoot: root)
+        else { return false }
+        return UnityVRStartup.usesOpenXR(executable: executable, in: root, fileManager: fileManager)
+    }
+
     /// Finds exact DLL filenames only; backups and symlinked directories are excluded.
     public func openVRTargets(profileName: String) throws -> [URL] {
         guard let root = try hostGameRoot(profileName: profileName) else {
