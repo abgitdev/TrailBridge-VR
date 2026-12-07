@@ -136,12 +136,11 @@ shows the session state with a Stop button.
    long hex tokens are replaced before anything is shown, and profile environment values are never
    included. Nothing is uploaded.
 
-OpenComposite is a separate GPL-3.0 project by its authors, never bundled with TrailBridge.
-Library → More → OpenVR Support… (also in Edit Launch Profile…) finds game DLLs inside the
-profile’s managed game folder. Choose a target if several exist, then Download Official Build…
-to confirm a download from the official OpenComposite site, or Choose File… to supply a DLL.
-The app verifies the PE architecture and shows the file size and SHA-256 before installation.
-Uninstall OpenVR Support restores the original DLL and removes only BasaltVR-generated configuration.
+OpenComposite (GPL-3.0-or-later) comes with TrailBridge VR as its own Windows x64 build; see
+[BOTTLES.md](BOTTLES.md#opencomposite). Library → More → OpenVR Support… (also in Edit Launch
+Profile…) finds game DLLs inside the profile’s managed game folder. Choose a target if several
+exist and turn the switch on; nothing is downloaded. 32-bit games are not supported. Uninstall
+OpenVR Support restores the original DLL and removes only BasaltVR-generated configuration.
 
 TrailBridge VR is published as a DMG. The app in it is signed ad hoc, not with an Apple Developer
 ID, and is not notarized. It holds the OpenXR runtime and the DXMT fork and no Wine: the app

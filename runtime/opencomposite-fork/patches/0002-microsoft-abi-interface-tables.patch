@@ -1,0 +1,379 @@
+diff --git a/OCOVR/openvr_api.cpp b/OCOVR/openvr_api.cpp
+index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903bd14e55c 100644
+--- a/OCOVR/openvr_api.cpp
++++ b/OCOVR/openvr_api.cpp
+@@ -24,12 +24,17 @@ using namespace vr;
+ 
+ // Binary-compatible openvr_api.dll implementation
+ static bool running;
+-static bool running_ovr; // are we in an apptype which uses LibOVR?
+ static uint32_t current_init_token = 1;
+ static EVRApplicationType current_apptype;
+ 
+ static alternativeCoreFactory_t alternativeCoreFactory = nullptr;
+ 
++static bool IsIpcResourceManager(const char* name)
++{
++	constexpr char prefix[] = "IVRIPCResourceManagerClient_";
++	return strncmp(name, prefix, sizeof(prefix) - 1) == 0;
++}
++
+ OC_NORETURN void ERR(string msg)
+ {
+ 	char buff[4096];
+@@ -37,23 +42,14 @@ OC_NORETURN void ERR(string msg)
+ 	OOVR_ABORT_T(buff, "OpenComposite Error");
+ }
+ 
+-class _InheritCVRLayout {
+-	virtual void _ignore() = 0;
+-};
+-class CVRCorrectLayout : public _InheritCVRLayout, public CVRCommon {
+-};
+-
+-// If we don't set up our own deleter, then at least on linux it'll get the layout mixed up and call a random function
+-// Also for the basis of this typedef, see: https://stackoverflow.com/a/26276805
+-using correct_layout_unique = std::unique_ptr<CVRCorrectLayout, std::function<void(CVRCorrectLayout*)>>;
+-
+-static std::map<std::string, correct_layout_unique> interfaces;
++static std::map<std::string, std::unique_ptr<CVRCommon>> interfaces;
+ 
+ VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersion, EVRInitError* error)
+ {
+ 	if (!running) {
+ 		OOVR_LOGF("[INFO] VR_GetGenericInterface called while OOVR not running, setting error=NotInitialized, for interfaceVersion=%s", interfaceVersion);
+-		*error = VRInitError_Init_NotInitialized;
++		if (error)
++			*error = VRInitError_Init_NotInitialized;
+ 		return NULL;
+ 	}
+ 
+@@ -63,28 +59,24 @@ VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersi
+ 	if (error)
+ 		*error = VRInitError_None;
+ 
+-	// First check if they're getting the 'FnTable' version of this interface.
+-	// This is a table of methods, but critically they *don't* take a 'this' pointer,
+-	//  so we can't cheat and return the vtable.
+-	const char* fnTableStr = "FnTable:";
+-	if (!strncmp(fnTableStr, interfaceVersion, strlen(fnTableStr))) {
+-		const char* baseInterface = interfaceVersion + strlen(fnTableStr);
+-
+-		// Get the C++ interface
+-		// Note we can't directly cast to CVRCommon, as we'll then be referring to the OpenVR interface
+-		// vtable - look up how vtables work with multiple inheritance if you're confused about this.
+-		CVRCorrectLayout* interfaceClass = (CVRCorrectLayout*)VR_GetGenericInterface(baseInterface, error);
+-
+-		// If the interface is NULL, then error will have been set and we can return null too.
+-		if (!interfaceClass) {
+-			return NULL;
+-		}
++	constexpr char fnTablePrefix[] = "FnTable:";
++	const bool fnTable = strncmp(interfaceVersion, fnTablePrefix, sizeof(fnTablePrefix) - 1) == 0;
++	if (fnTable)
++		interfaceVersion += sizeof(fnTablePrefix) - 1;
++
++	if (auto existing = interfaces.find(interfaceVersion); existing != interfaces.end())
++		return fnTable ? existing->second->_GetStatFuncList() : existing->second->GetPublicInterface();
+ 
+-		return interfaceClass->_GetStatFuncList();
++	if (current_apptype == VRApplication_RuntimeInformation && strcmp(interfaceVersion, "IVRRuntimeInformation_001") != 0) {
++		if (error)
++			*error = VRInitError_Init_NotAvailableToRuntimeInformationApps;
++		return nullptr;
+ 	}
+ 
+-	if (interfaces.count(interfaceVersion)) {
+-		return interfaces[interfaceVersion].get();
++	if (IsIpcResourceManager(interfaceVersion)) {
++		if (error)
++			*error = VRInitError_Init_InterfaceNotFound;
++		return nullptr;
+ 	}
+ 
+ 	// Hack for Half-Life: Alyx
+@@ -121,13 +113,11 @@ VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersi
+ 		OOVR_ABORT("Illegal interface for apptype - see log");
+ 	}
+ 
+-	CVRCorrectLayout* impl = (CVRCorrectLayout*)CreateInterfaceByName(interfaceVersion);
++	std::unique_ptr<CVRCommon> impl(CreateInterfaceByName(interfaceVersion));
+ 	if (impl) {
+-		correct_layout_unique ptr(impl, [](CVRCorrectLayout* cl) {
+-			cl->Delete();
+-		});
+-		interfaces[interfaceVersion] = std::move(ptr);
+-		return impl;
++		void* result = fnTable ? impl->_GetStatFuncList() : impl->GetPublicInterface();
++		interfaces.emplace(interfaceVersion, std::move(impl));
++		return result;
+ 	}
+ 
+ 	OOVR_LOG(interfaceVersion);
+@@ -136,6 +126,13 @@ VR_INTERFACE void* VR_CALLTYPE VR_GetGenericInterface(const char* interfaceVersi
+ #undef INTERFACE
+ }
+ 
++// Valve's openvr_api.dll exports this accessor and Unity's XRSDKOpenVR.dll imports it.
++VR_INTERFACE void* VR_CALLTYPE VRHeadsetView()
++{
++	EVRInitError error = VRInitError_None;
++	return VR_GetGenericInterface("IVRHeadsetView_001", &error);
++}
++
+ VR_INTERFACE uint32_t VR_CALLTYPE VR_GetInitToken()
+ {
+ 	return current_init_token;
+@@ -201,6 +198,7 @@ VR_INTERFACE const char* VR_CALLTYPE VR_GetVRInitErrorAsEnglishDescription(EVRIn
+ 	case 144: return "VRInitError_Init_FailedForVrMonitor";
+ 	case 145: return "VRInitError_Init_PropertyManagerInitFailed";
+ 	case 146: return "VRInitError_Init_WebServerFailed";
++	case 171: return "VRInitError_Init_NotAvailableToRuntimeInformationApps";
+ 		// clang-format on
+ 
+ 	default:
+@@ -254,7 +252,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+ 		return current_init_token;
+ 	}
+ 
+-	if (eApplicationType != VRApplication_Scene)
++	if (eApplicationType != VRApplication_Scene && eApplicationType != VRApplication_RuntimeInformation)
+ #ifndef _WIN32
+ 		if (eApplicationType != VRApplication_Background) // Proton uses this
+ #endif
+@@ -263,10 +261,10 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+ 	if (running)
+ 		ERR("Cannot init VR: Already running!");
+ 
+-	running_ovr = true;
+-
+ 	current_apptype = eApplicationType;
+ 	running = true;
++	if (eApplicationType == VRApplication_RuntimeInformation)
++		return current_init_token;
+ 
+ 	// TODO seperate this from the rest of dllmain
+ 	IBackend* backend = DrvOpenXR::CreateOpenXRBackend(pStartupInfo);
+@@ -282,7 +280,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+ VR_INTERFACE bool VR_CALLTYPE VR_IsHmdPresent()
+ {
+ 	// If we're already running, then Oculus's implementation fails with XR_ERROR_RUNTIME_FAILURE
+-	if (running)
++	if (running && current_apptype != VRApplication_RuntimeInformation)
+ 		return true;
+ 
+ 	// At this point, we should NOT be running OpenXR, so setup a new session just for this
+@@ -328,7 +326,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE HmdSystemFactory()
+ 
+ VR_INTERFACE bool VR_CALLTYPE VR_IsInterfaceVersionValid(const char* pchInterfaceVersion)
+ {
+-	return true; // Kinda dodgy
++	return !IsIpcResourceManager(pchInterfaceVersion);
+ }
+ 
+ VR_INTERFACE bool VR_CALLTYPE VR_IsRuntimeInstalled()
+@@ -352,7 +350,8 @@ VR_INTERFACE void VR_CALLTYPE VR_ShutdownInternal()
+ 	interfaces.clear();
+ 
+ 	// Shut down OpenXR
+-	BackendManager::Reset();
++	if (current_apptype != VRApplication_RuntimeInformation)
++		BackendManager::Reset();
+ 
+ 	running = false;
+ }
+@@ -381,7 +380,7 @@ VR_INTERFACE void* VRClientCoreFactory(const char* pInterfaceName, int* pReturnC
+ #define CLIENT_VER(ver)                                       \
+ 	if (IVRClientCore_##ver::IVRClientCore_Version == name) { \
+ 		static CVRClientCore_##ver inst;                      \
+-		return &inst;                                         \
++		return inst.GetPublicInterface();                   \
+ 	}
+ 
+ 	CLIENT_VER(002);
+diff --git a/OpenOVR/BaseCommon.h b/OpenOVR/BaseCommon.h
+index d75ba7d0f73590d68bcf4a874446b1e89662579e..bb8efc277aff7fc8b038646caf3f9f25679f9989 100644
+--- a/OpenOVR/BaseCommon.h
++++ b/OpenOVR/BaseCommon.h
+@@ -15,11 +15,7 @@ public:
+ 
+ 	virtual void** _GetStatFuncList() = 0;
+ 
+-	// Given an object which implements CVRCommon as it's not-first interface, the compiler (or at least GCC) can't
+-	// figure out where the real vtable is with our InheritCVRLayout. It can do virtual function calls just fine for
+-	// whatever reasons, so use that to implement a deletor.
+-	// **WARNING**: You are left with a dangling pointer after calling this, it does what it says on the tin.
+-	virtual void Delete() = 0;
++	virtual void* GetPublicInterface() = 0;
+ };
+ 
+ #if defined(BASE_IMPL) || defined(GENFILE)
+diff --git a/OpenOVR/Reimpl/Interfaces.h b/OpenOVR/Reimpl/Interfaces.h
+index 9f29faaf3c6c8e8234caa61c5f304f78d2346733..5483bb9401664125a8dd762e4b3fd4bdad01af73 100644
+--- a/OpenOVR/Reimpl/Interfaces.h
++++ b/OpenOVR/Reimpl/Interfaces.h
+@@ -1,10 +1,7 @@
+ #pragma once
+ #include "BaseCommon.h"
+ 
+-// Note we return void* not CVRCommon* - that's due to vtable magic.
+-// Since our interfaces don't use CVRCommon as their first ancestor, this
+-// would return a reference to the CVRCommon part of the object.
+-void* CreateInterfaceByName(const char* name);
++CVRCommon* CreateInterfaceByName(const char* name);
+ 
+ // Get information about a given interface
+ // name - The name of the interface (i.e. "IVRApplications_002")
+diff --git a/OpenOVR/Reimpl/MsvcInterface.h b/OpenOVR/Reimpl/MsvcInterface.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ade49f17fc29d6226fa4fa78b59de24de2bc00e8
+--- /dev/null
++++ b/OpenOVR/Reimpl/MsvcInterface.h
+@@ -0,0 +1,44 @@
++#pragma once
++
++#include <type_traits>
++
++static_assert(sizeof(void*) == 8, "The OpenVR ABI adapter requires Windows x64");
++
++template <class Proxy>
++struct MsvcInterface {
++	const void* const* slots;
++	Proxy* proxy;
++};
++
++// Both Windows x64 targets use the same register convention for free functions.
++// Microsoft C++ virtual calls put this in RCX. For a class/union result, RDX
++// carries caller-owned result storage and RAX returns its address.
++template <auto Method, class Signature = decltype(Method)>
++struct MsvcThunk;
++
++template <auto Method, class Proxy, class Result, class... Args>
++struct MsvcThunk<Method, Result (Proxy::*)(Args...)> {
++	using Object = MsvcInterface<Proxy>;
++
++	static Result Scalar(Object* object, Args... args)
++	{
++		return (object->proxy->*Method)(args...);
++	}
++
++	static Result* Aggregate(Object* object, Result* result, Args... args)
++	{
++		static_assert(std::is_trivially_copyable_v<Result>);
++		*result = (object->proxy->*Method)(args...);
++		return result;
++	}
++
++	static constexpr auto Select()
++	{
++		if constexpr (std::is_class_v<Result> || std::is_union_v<Result>)
++			return &Aggregate;
++		else
++			return &Scalar;
++	}
++
++	static constexpr auto Call = Select();
++};
+diff --git a/scripts/stubs/codegen.py b/scripts/stubs/codegen.py
+index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad559f90f9d 100644
+--- a/scripts/stubs/codegen.py
++++ b/scripts/stubs/codegen.py
+@@ -11,6 +11,7 @@ def write_header(filename, iface):
+     header = open(filename, "w", newline='\n')
+     header.write("#pragma once\n")
+     header.write('#include "BaseCommon.h"\n')
++    header.write('#ifdef OC_MSVC_VTABLES\n#include "Reimpl/MsvcInterface.h"\n#endif\n')
+ 
+     for i in iface.versions:
+         header.write(f'#include "{i.header_filename()}"\n')
+@@ -31,7 +32,15 @@ private:
+     const std::shared_ptr<{iface.basename()}> base;
+ public:
+     virtual void** _GetStatFuncList() override;
+-    virtual void Delete() override;
++    void* GetPublicInterface() override;
++private:
++    void InitPublicInterface();
++public:
++#ifdef OC_MSVC_VTABLES
++private:
++    MsvcInterface<{cname}> publicInterface{{nullptr, this}};
++public:
++#endif
+     {cname}();
+     // Interface methods:
+ """.replace("    ", "\t").strip())
+@@ -78,7 +87,7 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
+ 
+         fi.write(f"""
+ // Misc for {cname}:
+-{cname}::{cname}() : base(GetCreate{ver.getter_name()}()) {{}}
++{cname}::{cname}() : base(GetCreate{ver.getter_name()}()) {{ InitPublicInterface(); }}
+ // Interface methods for {cname}:
+ """.lstrip())
+ 
+@@ -112,8 +121,25 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
+         # Generate the fntable
+         _build_fntable(fi, ver)
+ 
+-        # Generate the deleter (see BaseCommon.h for the rationale here)
+-        fi.write(f"void {cname}::Delete() {{ delete this; }}\n")
++        _build_public_interface(fi, ver)
++
++
++def _build_public_interface(fi, ver):
++    cname = ver.proxy_class_name()
++    fi.write(f"void {cname}::InitPublicInterface() {{\n#ifdef OC_MSVC_VTABLES\n")
++    fi.write("\tstatic const void* const slots[] = {\n")
++    # MSVC groups overloads at the first declaration and reverses that group.
++    overloads = {}
++    for func in ver.functions:
++        overloads.setdefault(func.name, []).append(func)
++    for group in overloads.values():
++        for func in reversed(group):
++            arg_types = ", ".join(arg.type for arg in func.args)
++            member_type = f"{func.return_type} ({cname}::*)({arg_types})"
++            fi.write(f"\t\t(const void*)MsvcThunk<static_cast<{member_type}>(&{cname}::{func.name})>::Call,\n")
++    fi.write("\t};\n\tpublicInterface.slots = slots;\n#endif\n}\n")
++    fi.write(f"void* {cname}::GetPublicInterface() {{\n#ifdef OC_MSVC_VTABLES\n\treturn &publicInterface;\n")
++    fi.write(f"#else\n\treturn static_cast<{ver.namespace()}::{ver.interface()}*>(this);\n#endif\n}}\n")
+ 
+ 
+ def _build_fntable(fi, ver: InterfaceDef):
+@@ -121,22 +147,22 @@ def _build_fntable(fi, ver: InterfaceDef):
+     prefix = f"fntable_{ver.varname()}_{ver.version}"
+     inst_name = f"{prefix}_instance"
+     func_array_name = f"{prefix}_funcs"
+-    func_name_template = f"{prefix}_impl_%s"
++    func_name_template = f"{prefix}_impl_%s_%d"
+ 
+     fi.write(f"// FnTable for {cname}:\n")
+     fi.write(f"static {cname} *{inst_name} = NULL;\n")
+ 
+     # Generate the stub functions
+-    for func in ver.functions:
++    for index, func in enumerate(ver.functions):
+         call_stmt = f"return {inst_name}->{func.name}({func.args_names()});"
+ 
+         fi.write(
+-            f"static {func.return_type} OPENVR_FNTABLE_CALLTYPE {func_name_template % func.name}({func.args_str()}) {{ {call_stmt} }}\n")
++            f"static {func.return_type} OPENVR_FNTABLE_CALLTYPE {func_name_template % (func.name, index)}({func.args_str()}) {{ {call_stmt} }}\n")
+ 
+     # Generate the array
+     fi.write("static void *%s[] = {\n" % func_array_name)
+-    for func in ver.functions:
+-        fi.write("\t(void*) %s,\n" % func_name_template % func.name)
++    for index, func in enumerate(ver.functions):
++        fi.write("\t(void*) %s,\n" % func_name_template % (func.name, index))
+ 
+     fi.write("};\n")
+ 
+@@ -148,7 +174,7 @@ def _build_fntable(fi, ver: InterfaceDef):
+ def write_stub_footer(fi, interfaces: List[InterfaceSpec]):
+     # Generate CreateInterfaceByName
+     fi.write("// Get interface by name\n")
+-    fi.write("void *CreateInterfaceByName(const char *name) {\n")
++    fi.write("CVRCommon* CreateInterfaceByName(const char *name) {\n")
+ 
+     for spec in interfaces:
+         for ver in spec.versions:

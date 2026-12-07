@@ -1555,28 +1555,45 @@ public final class BottleManager: @unchecked Sendable {
         return target
     }
 
-    public func installOpenComposite(profileName: String, artifact: URL,
-                                     targetDLL: URL) throws -> URL {
-        let target = try validatedOpenVRTarget(profileName: profileName, targetDLL: targetDLL)
-        let bytes = try Data(contentsOf: artifact)
-        let machine = try OpenCompositeArchitecture.dllArchitecture(in: bytes)
-        guard OpenCompositeContent.isOpenComposite(bytes) else {
-            throw BottleToolError("The selected DLL is not an OpenComposite OpenXR build")
+    /// Where the OpenComposite build that comes with TrailBridge VR lies,
+    /// relative to the checkout or the app's support folder.
+    public static let bundledOpenCompositePath =
+        "runtime/build/opencomposite/fork-install/x86_64-windows/openvr_api.dll"
+
+    public var bundledOpenCompositeURL: URL {
+        repoRoot.appendingPathComponent(Self.bundledOpenCompositePath)
+    }
+
+    /// The bundled OpenComposite build for a game DLL of this architecture.
+    /// Only a Windows x64 build comes with the app.
+    public func bundledOpenComposite(for architecture: OpenCompositeArchitecture) throws -> Data {
+        guard architecture == .x64 else {
+            throw BottleToolError(
+                "TrailBridge VR includes OpenComposite for 64-bit games only; this game's openvr_api.dll is 32-bit.")
         }
+        guard let bytes = validOpenComposite(at: bundledOpenCompositeURL, architecture: .x64) else {
+            throw BottleToolError(
+                "The OpenComposite build that comes with TrailBridge VR is missing or damaged: \(bundledOpenCompositeURL.path). Reinstall the app, or in a checkout run runtime/scripts/build-opencomposite-fork.zsh.")
+        }
+        return bytes
+    }
+
+    /// Sets up the bundled OpenComposite build for the game DLL: in its place,
+    /// or as the bottle's OpenVR runtime when a module of the game needs one.
+    public func installOpenComposite(profileName: String, targetDLL: URL) throws -> URL {
+        let target = try validatedOpenVRTarget(profileName: profileName, targetDLL: targetDLL)
         // An existing original is required so every installation can be rolled back.
         let original = try Data(contentsOf: target)
-        guard try OpenCompositeArchitecture.dllArchitecture(in: original) == machine else {
-            throw BottleToolError("OpenComposite DLL architecture does not match the game DLL")
-        }
+        let machine = try OpenCompositeArchitecture.dllArchitecture(in: original)
+        let bytes = try bundledOpenComposite(for: machine)
         var profile = try loadProfile(profileName)
-        try cacheOpenComposite(bytes, replacing: true)
         let prefix = try openCompositePrefix(for: profile)
         var targets: Set<URL> = [target]
         if profile.gameRoot != nil {
             targets.formUnion(try openVRTargets(profileName: profileName))
         }
         if try profile.openCompositeRuntimeArchitecture != nil
-            || openVRNeedsRuntime(targets: targets, prefix: prefix, architecture: machine) {
+            || openVRNeedsRuntime(targets: targets, prefix: prefix, provided: bytes) {
             let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: machine)
             if let current = profile.openCompositeRuntimeArchitecture, current != machine {
                 throw BottleToolError("Uninstall OpenVR support before changing its runtime architecture.")
@@ -1628,8 +1645,8 @@ public final class BottleManager: @unchecked Sendable {
     }
 
     private static let openCompositeConfiguration = """
-    ; Managed by BasaltVR. OpenComposite is a separate GPL-3.0 project, never bundled.
-    ; Use only options supported by the pinned build; audio uses host BlackHole routing.
+    ; Managed by BasaltVR. OpenComposite is GPL-3.0; TrailBridge VR includes its own build.
+    ; Use only options supported by that build; audio uses host BlackHole routing.
     initUsingVulkan=false
     """
 
@@ -1641,79 +1658,55 @@ public final class BottleManager: @unchecked Sendable {
         }
         let ini = target.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
         // Preserve a configuration supplied by the user.
-        let existingINI = fileManager.fileExists(atPath: ini.path)
-            ? try String(contentsOf: ini, encoding: .utf8) : nil
-        if existingINI == nil || existingINI?.hasPrefix("; Managed by BasaltVR") == true {
+        if !fileManager.fileExists(atPath: ini.path) || isManagedOpenCompositeINI(ini) {
             try Self.openCompositeConfiguration.write(to: ini, atomically: true, encoding: .utf8)
         }
         try bytes.write(to: target, options: .atomic)
     }
 
-    public func openCompositeCacheURL(for architecture: OpenCompositeArchitecture) -> URL {
-        paths.root.appendingPathComponent("Downloads/OpenComposite/\(architecture.rawValue)/openvr_api.dll")
-    }
-
-    private func cacheOpenComposite(_ bytes: Data, replacing: Bool = false) throws {
-        guard OpenCompositeContent.isOpenComposite(bytes) else { return }
-        let architecture = try OpenCompositeArchitecture.dllArchitecture(in: bytes)
-        let cache = openCompositeCacheURL(for: architecture)
-        var component = cache
-        while component.path.hasPrefix(paths.root.path + "/") {
-            if (try? fileManager.destinationOfSymbolicLink(atPath: component.path)) != nil {
-                throw BottleToolError("OpenComposite cache must not contain symbolic links")
-            }
-            component.deleteLastPathComponent()
-        }
-        if !replacing, fileManager.fileExists(atPath: cache.path) {
-            let existing = try Data(contentsOf: cache)
-            guard OpenCompositeContent.isOpenComposite(existing),
-                  try OpenCompositeArchitecture.dllArchitecture(in: existing) == architecture else {
-                throw BottleToolError("The cached OpenComposite DLL is invalid. Set up OpenVR support again.")
-            }
-            return
-        }
-        try ManagedFolder.create(
-            cache.deletingLastPathComponent(), inside: paths.root,
-            outside: "OpenComposite cache must not contain symbolic links", fileManager: fileManager)
-        try bytes.write(to: cache, options: .atomic)
-    }
-
-    /// Also seeds older installations that predate the artifact cache.
     public func isOpenComposite(at target: URL) throws -> Bool {
-        let bytes = try Data(contentsOf: target)
-        guard OpenCompositeContent.isOpenComposite(bytes) else { return false }
-        try cacheOpenComposite(bytes)
-        return true
+        OpenCompositeContent.isOpenComposite(try Data(contentsOf: target))
     }
 
     /// Call after Steam has finished updating, immediately before launch.
-    /// Preflight all replacements before changing any game DLL.
+    /// Writes the bundled build wherever OpenComposite is set up, so another
+    /// build left by Steam, an earlier version or a download is replaced. A
+    /// 32-bit game keeps the OpenComposite it has. Preflight all replacements
+    /// before changing any game DLL.
     public func repairOpenComposite(profileName: String) throws -> Bool {
         let profile = try loadProfile(profileName)
         if let architecture = profile.openCompositeRuntimeArchitecture {
             let prefix = try openCompositePrefix(for: profile)
             let layout = try openCompositeRuntimeLayout(prefix: prefix, architecture: architecture)
-            if let bytes = try? cachedOpenCompositeRuntime(for: architecture) {
+            if let bytes = try? bundledOpenComposite(for: architecture) {
                 return try writeOpenCompositeRuntime(layout, bytes: bytes)
             }
             guard let bytes = validOpenComposite(at: layout.dll, architecture: architecture) else {
-                throw BottleToolError("No valid OpenComposite DLL is installed or cached. Set up OpenVR support again.")
+                throw BottleToolError("No valid OpenComposite DLL is installed. Set up OpenVR support again.")
             }
-            // Play can use the installed DLL even if the cache location cannot be written.
-            let reseeded = (try? cacheOpenComposite(bytes, replacing: true)) != nil
-            let repaired = try writeOpenCompositeRuntime(layout, bytes: bytes)
-            return reseeded || repaired
+            return try writeOpenCompositeRuntime(layout, bytes: bytes)
         }
         var repairs = [(target: URL, original: Data, replacement: Data)]()
         for target in try openVRTargets(profileName: profileName) {
-            if try isOpenComposite(at: target) { continue }
-            guard fileManager.fileExists(atPath: target.appendingPathExtension("basalt-original").path) else { continue }
-            let original = try Data(contentsOf: target)
-            let architecture = try OpenCompositeArchitecture.dllArchitecture(in: original)
-            guard let bytes = try? cachedOpenCompositeRuntime(for: architecture) else {
-                throw BottleToolError("SET UP OPENVR: Steam replaced the game DLL and no valid OpenComposite artifact is cached. Set up OpenVR support in Library before playing.")
+            let installed = try Data(contentsOf: target)
+            if OpenCompositeContent.isOpenComposite(installed) {
+                if let architecture = try? OpenCompositeArchitecture.dllArchitecture(in: installed),
+                   let bytes = try? bundledOpenComposite(for: architecture), bytes != installed {
+                    repairs.append((target, installed, bytes))
+                }
+                continue
             }
-            repairs.append((target, original, bytes))
+            guard fileManager.fileExists(atPath: target.appendingPathExtension("basalt-original").path) else { continue }
+            let architecture = try OpenCompositeArchitecture.dllArchitecture(in: installed)
+            guard let bytes = try? bundledOpenComposite(for: architecture) else {
+                guard architecture == .x64 else {
+                    // Steam's DLL is the original again; without this the game could never start.
+                    try restoreOpenCompositeReplacement(at: target, usingBackup: false)
+                    throw BottleToolError("SET UP OPENVR: Steam replaced the game's 32-bit openvr_api.dll, and TrailBridge VR includes OpenComposite for 64-bit games only. OpenVR support was turned off for this game.")
+                }
+                throw BottleToolError("SET UP OPENVR: Steam replaced the game DLL and the OpenComposite build that comes with TrailBridge VR is missing. Reinstall the app before playing.")
+            }
+            repairs.append((target, installed, bytes))
         }
         for (target, original, replacement) in repairs {
             try installOpenCompositeReplacement(at: target, original: original, bytes: replacement)
@@ -1791,8 +1784,7 @@ public final class BottleManager: @unchecked Sendable {
         "VROculusDirect", "LiquidVR",
     ]
 
-    private func openVRNeedsRuntime(targets: Set<URL>, prefix: URL,
-                                    architecture: OpenCompositeArchitecture) throws -> Bool {
+    private func openVRNeedsRuntime(targets: Set<URL>, prefix: URL, provided bytes: Data) throws -> Bool {
         var provided: Set<String>?
         for folder in Set(targets.map { $0.deletingLastPathComponent() }) {
             let modules = try fileManager.contentsOfDirectory(
@@ -1806,25 +1798,15 @@ public final class BottleManager: @unchecked Sendable {
                 let accessors = imports.intersection(Self.openVRRuntimeAccessors)
                 guard !accessors.isEmpty else { continue }
                 if provided == nil {
-                    let artifact = try cachedOpenCompositeRuntime(for: architecture)
-                    provided = PEImage(artifact)?.exportedNames()
+                    provided = PEImage(bytes)?.exportedNames()
                 }
                 guard let provided else {
-                    throw BottleToolError("The cached OpenComposite DLL's export table cannot be read.")
+                    throw BottleToolError("The OpenComposite DLL's export table cannot be read.")
                 }
                 if !accessors.isSubset(of: provided) { return true }
             }
         }
         return false
-    }
-
-    private func cachedOpenCompositeRuntime(for architecture: OpenCompositeArchitecture) throws -> Data {
-        let cache = openCompositeCacheURL(for: architecture)
-        try validateOpenVRFile(cache, inside: paths.root)
-        guard let bytes = validOpenComposite(at: cache, architecture: architecture) else {
-            throw BottleToolError("The cached OpenComposite DLL is invalid. Set up OpenVR support again.")
-        }
-        return bytes
     }
 
     private func validOpenComposite(at file: URL, architecture: OpenCompositeArchitecture) -> Data? {

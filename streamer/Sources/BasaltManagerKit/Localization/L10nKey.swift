@@ -850,21 +850,9 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case openVRChooseDLL
     case openVRMultipleDLLs
     case openVRArchitecture
-    case openVRDownloadOfficial
-    case openVRChooseFile
-    case openVRUntestedBuild
-    case openVRFileSize
-    case openVRChecksum
-    case openVRMatches
-    case openVRReplaceDLL
+    case openVR32Bit
     case openVRRestore
     case openVRProgress
-    case openVRDownloadTitle
-    case openVROfficialOnly
-    case openVRDownloadHelp
-    case openVRDownloadEnable
-    case openVRChooseFileTitle
-    case openVRArchitectureMismatch
     case setupStepsLeft
     case settingsOverrideCount
     case settingsBottleCount

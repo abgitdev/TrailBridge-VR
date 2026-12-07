@@ -148,8 +148,9 @@ final class OpenVRBadgeStateTests: XCTestCase {
         bytes[88] = 0x0b
         bytes[89] = 0x02
         bytes.append(Data("OCOVR OpenComposite".utf8))
-        try bytes.write(to: gameDLL)
-        XCTAssertTrue(try manager.isOpenComposite(at: gameDLL)) // Seed the artifact cache.
+        try FileManager.default.createDirectory(at: manager.bundledOpenCompositeURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try bytes.write(to: manager.bundledOpenCompositeURL)
         let original = Data("Valve DLL".utf8)
         try original.write(to: gameDLL)
         XCTAssertTrue(try manager.repairOpenComposite(profileName: "game"))

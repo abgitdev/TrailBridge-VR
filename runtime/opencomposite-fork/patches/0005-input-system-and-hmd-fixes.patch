@@ -1,0 +1,837 @@
+diff --git a/DrvOpenXR/XrHMD.cpp b/DrvOpenXR/XrHMD.cpp
+index ffeab7972cfb815bedf967aef48d4ed325e821aa..fab0fee3ab6d6bffeb56cdaf0d48ad718b630311 100644
+--- a/DrvOpenXR/XrHMD.cpp
++++ b/DrvOpenXR/XrHMD.cpp
+@@ -358,6 +358,30 @@ float XrHMD::GetFloatTrackedDeviceProperty(vr::ETrackedDeviceProperty prop, vr::
+ uint32_t XrHMD::GetStringTrackedDeviceProperty(vr::ETrackedDeviceProperty prop,
+     char* value, uint32_t bufferSize, vr::ETrackedPropertyError* pErrorL)
+ {
++	const auto& config = oovr_global_configuration;
++	const std::string* identity = nullptr;
++	if (config.OverrideHmdIdentity()) {
++		if (prop == vr::Prop_ModelNumber_String)
++			identity = &config.HmdModelNumber();
++		else if (prop == vr::Prop_ManufacturerName_String)
++			identity = &config.HmdManufacturerName();
++	}
++	if (identity && !identity->empty()) {
++		const uint32_t required = static_cast<uint32_t>(identity->size() + 1);
++		if (pErrorL)
++			*pErrorL = vr::TrackedProp_Success;
++		if (value && bufferSize) {
++			if (bufferSize >= required)
++				memcpy(value, identity->c_str(), required);
++			else {
++				*value = '\0';
++				if (pErrorL)
++					*pErrorL = vr::TrackedProp_BufferTooSmall;
++			}
++		}
++		return required;
++	}
++
+ 	std::shared_lock lock(profile_mutex);
+ 
+ 	if (pErrorL)
+diff --git a/OpenOVR/Misc/Config.cpp b/OpenOVR/Misc/Config.cpp
+index f4dff1034399afb9eccd0854599b6cf7fcbc4fb2..b0c39b79ce904de69ff0cca7b105b7fd62bbcc99 100644
+--- a/OpenOVR/Misc/Config.cpp
++++ b/OpenOVR/Misc/Config.cpp
+@@ -147,8 +147,19 @@ int Config::ini_handler(void* user, const char* pSection,
+ 		CFGOPT(bool, enableHiddenMeshFix);
+ 		CFGOPT(bool, invertUsingShaders);
+ 		CFGOPT(bool, initUsingVulkan);
++		CFGOPT(bool, logActionReads);
++		CFGOPT(bool, autoDismissInterstitials);
+ 		CFGOPT(float, hiddenMeshVerticalScale);
+ 		CFGOPT(bool, logAllOpenVRCalls);
++		CFGOPT(bool, overrideHmdIdentity);
++		if (name == "hmdModelNumber") {
++			cfg->hmdModelNumber = value;
++			return true;
++		}
++		if (name == "hmdManufacturerName") {
++			cfg->hmdManufacturerName = value;
++			return true;
++		}
+ 	}
+ 
+ #undef CFGOPT
+diff --git a/OpenOVR/Misc/Config.h b/OpenOVR/Misc/Config.h
+index 1aecea03cef3f97298e09427f20b024af341d272..a94515773405e1f98bacbf568e01153876153c90 100644
+--- a/OpenOVR/Misc/Config.h
++++ b/OpenOVR/Misc/Config.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <string>
++
+ class Config {
+ public:
+ 	Config();
+@@ -18,6 +20,12 @@ public:
+ 	inline bool InitUsingVulkan() const { return initUsingVulkan; }
+ 	float HiddenMeshVerticalScale() const { return hiddenMeshVerticalScale; }
+ 	inline bool LogAllOpenVRCalls() const { return logAllOpenVRCalls; }
++	bool LogActionReads() const { return logActionReads; }
++	bool AutoDismissInterstitials() const { return autoDismissInterstitials; }
++
++	bool OverrideHmdIdentity() const { return overrideHmdIdentity; }
++	const std::string& HmdModelNumber() const { return hmdModelNumber; }
++	const std::string& HmdManufacturerName() const { return hmdManufacturerName; }
+ 
+ private:
+ 	static int ini_handler(
+@@ -38,6 +46,11 @@ private:
+ 	bool initUsingVulkan = false;
+ 	float hiddenMeshVerticalScale = 1.0f;
+ 	bool logAllOpenVRCalls = false;
++	bool logActionReads = false;
++	bool autoDismissInterstitials = true;
++	bool overrideHmdIdentity = false;
++	std::string hmdModelNumber;
++	std::string hmdManufacturerName;
+ };
+ 
+ extern Config oovr_global_configuration;
+diff --git a/OpenOVR/Reimpl/BaseInput.cpp b/OpenOVR/Reimpl/BaseInput.cpp
+index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b93217254ea6 100644
+--- a/OpenOVR/Reimpl/BaseInput.cpp
++++ b/OpenOVR/Reimpl/BaseInput.cpp
+@@ -14,6 +14,7 @@
+ #include <cmath>
+ #include <codecvt>
+ #include <cstdint>
++#include <cstdio>
+ #include <cstdlib>
+ #include <fstream>
+ #ifndef GLM_ENABLE_EXPERIMENTAL
+@@ -29,10 +30,12 @@
+ #include <set>
+ #include <utility>
+ 
++#include "Misc/Config.h"
+ #include "Misc/xrmoreutils.h"
+ 
+ // Use RenderModels for the pose offsets, which are the same as component positions
+ #include "BaseRenderModels.h"
++#include "BaseMailbox.h"
+ 
+ using namespace vr;
+ 
+@@ -74,7 +77,7 @@ static bool ReadJson(const std::wstring& path, Json::Value& result)
+ 	std::wstring_convert<convert_type, wchar_t> converter;
+ 	const std::string real_path = converter.to_bytes(path);
+ #else
+-	const std::wstring& real_path = path;
++	const std::filesystem::path real_path(path);
+ #endif
+ 
+ #ifndef ANDROID
+@@ -718,6 +721,7 @@ void BaseInput::BindInputsForSession()
+ 	// Since the session has changed, any actionspaces we previously created are now invalid
+ 	for (const std::unique_ptr<Action>& action : actions.GetItems()) {
+ 		action->actionSpaces.clear();
++		action->booleanSamples.clear();
+ 	}
+ 
+ 	// Same goes for the actionspaces of the legacy controller pose actions, this time create
+@@ -1148,8 +1152,6 @@ void BaseInput::LoadDClickAction(const InteractionProfile& profile, const std::s
+ 	}
+ 
+ 	DClickBindingInfo dclickInfo;
+-	dclickInfo.first_click_time = 0;
+-	dclickInfo.last_state = false;
+ 
+ 	// create the source click action
+ 	XrActionCreateInfo info{ XR_TYPE_ACTION_CREATE_INFO };
+@@ -1340,6 +1342,13 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
+ 	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
+ 	syncSerial++;
+ 
++	if (interstitialSnapshotsRemaining != 0) {
++		--interstitialSnapshotsRemaining;
++		interstitialChanged = interstitialSnapshotsRemaining == 1;
++		if (interstitialChanged)
++			interstitialChangeTime = std::chrono::steady_clock::now();
++	}
++
+ 	for (size_t i = 0; i < allSubactionPaths.size(); i++) {
+ 		auto handDevice = BackendManager::Instance().GetBackendInstance()->GetDeviceByHand(static_cast<ITrackedDevice::TrackedDeviceType>(i));
+ 		auto newProfile = handDevice == nullptr ? nullptr : handDevice->GetInteractionProfile();
+@@ -1354,9 +1363,6 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
+ 
+ void BaseInput::InternalUpdate()
+ {
+-	// Always increment this once per frame, and only once per frame
+-	syncSerialDigital++;
+-
+ 	if (!usingLegacyInput)
+ 		return;
+ 
+@@ -1369,13 +1375,14 @@ void BaseInput::InternalUpdate()
+ 	syncSerial++;
+ }
+ 
+-XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Action& action, const XrActionStateGetInfo* getInfo, XrActionStateBoolean* state)
++XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Action& action, const XrActionStateGetInfo* getInfo, XrActionStateBoolean* state, ActionReadSample& raw)
+ {
+ 	const auto& perProfileData = action.perProfileData.contains(profile) ? action.perProfileData[profile] : Action::defaultActionData;
+ 	for (auto forced_path : perProfileData.forcedSubactionPaths) {
+ 		if (forced_path != getInfo->subactionPath)
+ 			continue;
+ 
++		raw.source = "forced";
+ 		state->currentState = XR_TRUE;
+ 		state->isActive = XR_TRUE;
+ 
+@@ -1412,6 +1419,8 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 			value = fstate.currentState;
+ 		}
+ 
++		raw = { "float", fstate.isActive != XR_FALSE, fstate.currentState };
++
+ 		// it would be better to only do this for inputs which actually can use the conversion
+ 		XrBool32& subaction_state = action.analog_to_digital_last_state_subaction[getInfo->subactionPath];
+ 		XrBool32 oldstate = subaction_state;
+@@ -1444,18 +1453,21 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 			info2.action = dclick_info.click_action;
+ 			OOVR_FAILED_XR_ABORT(xrGetActionStateBoolean(xr_session.get(), &info2, &click_state));
+ 
+-			compoundLastState |= dclick_info.last_state;
++			auto& clickHistory = dclick_info.stateByHand[getInfo->subactionPath];
++			compoundLastState |= clickHistory.pressed;
++			if (!raw.active)
++				raw = { "doubleClick", click_state.isActive != XR_FALSE, static_cast<float>(click_state.currentState) };
+ 
+ 			if (!click_state.isActive)
+ 				continue;
+ 			state->isActive = XR_TRUE;
+ 
+ 			// if the double click has been triggered, hold it triggered until depressed
+-			if (dclick_info.last_state) {
++			if (clickHistory.pressed) {
+ 				if (click_state.currentState) {
+ 					state->currentState = XR_TRUE;
+ 				} else {
+-					dclick_info.last_state = false;
++					clickHistory.pressed = false;
+ 					state->lastChangeTime = click_state.lastChangeTime;
+ 				}
+ 
+@@ -1466,20 +1478,20 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 			if (!click_state.changedSinceLastSync || !click_state.currentState)
+ 				continue;
+ 
+-			if (!dclick_info.first_click_time) {
++			if (!clickHistory.firstClickTime) {
+ 				// first click, record the timestamp
+-				dclick_info.first_click_time = click_state.lastChangeTime;
++				clickHistory.firstClickTime = click_state.lastChangeTime;
+ 			} else {
+ 				// second click, check if in max time window
+-				if (click_state.lastChangeTime - dclick_info.first_click_time < DClickBindingInfo::max_dclick_pause) {
++				if (click_state.lastChangeTime - clickHistory.firstClickTime < DClickBindingInfo::max_dclick_pause) {
+ 					state->currentState = XR_TRUE;
+ 					state->lastChangeTime = click_state.lastChangeTime;
+ 
+-					dclick_info.first_click_time = 0;
+-					dclick_info.last_state = true;
++					clickHistory.firstClickTime = 0;
++					clickHistory.pressed = true;
+ 				} else {
+ 					// missed time window, treat as a first click
+-					dclick_info.first_click_time = click_state.lastChangeTime;
++					clickHistory.firstClickTime = click_state.lastChangeTime;
+ 				}
+ 			}
+ 		}
+@@ -1495,7 +1507,10 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 			info2.action = iter->second.vectorAction;
+ 			OOVR_FAILED_XR_ABORT(xrGetActionStateVector2f(xr_session.get(), &info2, &parent_state));
+ 
+-			compoundLastState |= dpad_info.lastState;
++			bool& lastState = dpad_info.lastStateByHand[getInfo->subactionPath];
++			compoundLastState |= lastState;
++			if (!raw.active)
++				raw = { "dpad", parent_state.isActive != XR_FALSE, parent_state.currentState.x, parent_state.currentState.y };
+ 			if (!parent_state.isActive)
+ 				continue;
+ 			state->isActive = XR_TRUE;
+@@ -1560,9 +1575,9 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 			if (currentState)
+ 				state->currentState = XR_TRUE;
+ 
+-			if (currentState != dpad_info.lastState) {
++			if (currentState != lastState) {
+ 				state->lastChangeTime = parent_state.lastChangeTime;
+-				dpad_info.lastState = currentState;
++				lastState = currentState;
+ 
+ 				if (currentState && dpad_info.triggerHapticOnClick) {
+ 					for (auto& otherAction : actions.GetItems()) {
+@@ -1585,6 +1600,44 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+ 	return XR_SUCCESS;
+ }
+ 
++const std::string& BaseInput::actionReadDevice(VRInputValueHandle_t device)
++{
++	static const std::string unrestricted;
++	if (device == vr::k_ulInvalidInputValueHandle)
++		return unrestricted;
++
++	const auto* source = cast_IVH(device);
++	static const std::string unknown = "<unknown>";
++	if (!source->devicePathString.empty())
++		return source->devicePathString;
++	return source->path.empty() ? unknown : source->path;
++}
++
++void BaseInput::logActionRead(const Action& action, const std::string& device, Action::ReadHistory& history,
++    const std::array<ActionReadSample, 2>& samples, const std::array<float, 6>& result, VRInputValueHandle_t origin,
++    bool digital)
++{
++	if (history.lastLogged == result)
++		return;
++
++	history.lastLogged = result;
++	const char* originPath = origin == vr::k_ulInvalidInputValueHandle ? "<none>" : cast_IVH(origin)->path.c_str();
++	const auto& left = samples[0];
++	const auto& right = samples[1];
++	const char* requested = device.empty() ? "unrestricted" : device.c_str();
++	constexpr const char* samplesFormat =
++	    "Action read %s device=%s left[%s xrActive=%d raw=(%.9g,%.9g)] right[%s xrActive=%d raw=(%.9g,%.9g)]";
++	char inputs[512];
++	snprintf(inputs, sizeof(inputs), samplesFormat, action.fullName.c_str(), requested,
++	    left.source, left.active, left.x, left.y, right.source, right.active, right.x, right.y);
++	if (digital) {
++		OOVR_LOGF("%s state=%d bChanged=%d activeOrigin=%s", inputs, result[0] != 0, result[3] != 0, originPath);
++	} else {
++		OOVR_LOGF("%s x=%.9g y=%.9g z=%.9g deltaX=%.9g deltaY=%.9g deltaZ=%.9g activeOrigin=%s",
++		    inputs, result[0], result[1], result[2], result[3], result[4], result[5], originPath);
++	}
++}
++
+ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigitalActionData_t* pActionData, uint32_t unActionDataSize,
+     VRInputValueHandle_t ulRestrictToDevice)
+ {
+@@ -1593,6 +1646,11 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+ 	ZeroMemory(pActionData, unActionDataSize);
+ 	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
+ 
++	const auto& device = actionReadDevice(ulRestrictToDevice);
++	auto& history = act->digitalReadHistory[device];
++	const bool trace = oovr_global_configuration.LogActionReads();
++	std::array<ActionReadSample, 2> samples{};
++
+ 	XrActionStateGetInfo getInfo = { XR_TYPE_ACTION_STATE_GET_INFO };
+ 	getInfo.action = act->xr;
+ 
+@@ -1604,8 +1662,16 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+ 			continue;
+ 
+ 		getInfo.subactionPath = subactionPath;
+-		XrActionStateBoolean state = { XR_TYPE_ACTION_STATE_BOOLEAN };
+-		OOVR_FAILED_XR_ABORT(getBooleanOrDpadData(handInteractionProfiles[i], *act, &getInfo, &state));
++		auto& sample = act->booleanSamples[subactionPath];
++		if (sample.serial != syncSerial) {
++			sample = {};
++			OOVR_FAILED_XR_ABORT(getBooleanOrDpadData(handInteractionProfiles[i], *act, &getInfo,
++			    &sample.state, sample.raw));
++			sample.serial = syncSerial;
++		}
++		const auto& state = sample.state;
++		if (trace)
++			samples[i] = sample.raw;
+ 
+ 		// If the subaction isn't set, or it was set but not active, or it was set
+ 		// but the state was false and it's not now, then override it.
+@@ -1617,26 +1683,71 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+ 		pActionData->bState = state.currentState;
+ 		pActionData->bActive = state.isActive;
+ 		pActionData->bChanged = state.changedSinceLastSync;
+-		// TODO implement fUpdateTime
+ 		pActionData->activeOrigin = activeOriginFromSubaction(act, allSubactionPathNames[i].c_str());
+ 	}
+ 
+ 	if (pActionData->bActive) {
+-		if (syncSerialDigital > act->previousSerial) {
+-			const float fState = pActionData->bState ? 1.0f : 0.0f;
+-			act->deltaState.x = fState - act->previousState.x;
+-			act->previousState.x = fState;
+-			act->previousSerial = syncSerialDigital;
++		const auto now = std::chrono::steady_clock::now();
++		if (history.serial != syncSerial) {
++			const float value = pActionData->bState ? 1.0f : 0.0f;
++			history.changed = pActionData->bChanged || history.value[0] != value;
++			if (history.changed)
++				history.changeTime = now;
++			history.value[0] = value;
++			history.serial = syncSerial;
++		}
++		pActionData->bChanged = history.changed;
++		if (history.changeTime)
++			pActionData->fUpdateTime = std::chrono::duration<float>(*history.changeTime - now).count();
++	}
++
++	if (act->fullName == "/actions/dev/in/menudismiss") {
++		// Keep restricted and unfiltered reads in the same snapshot. Use a hand
++		// origin even when OpenXR reports an inactive action set.
++		for (size_t i = 0; i < allSubactionPaths.size(); i++) {
++			if (!checkRestrictToDevice(ulRestrictToDevice, allSubactionPaths[i]))
++				continue;
++			ApplyInterstitialDismiss(*pActionData, allSubactionPathNames[i]);
++			break;
+ 		}
+-		pActionData->bChanged |= act->deltaState.x != 0.0;
+ 	}
+ 
+ 	// Note it's possible we didn't set any output if this action isn't bound to anything, just leave the
+ 	//  struct at it's default values.
+ 
++	if (trace) {
++		logActionRead(*act, device, history, samples,
++		    { static_cast<float>(pActionData->bState), 0, 0, static_cast<float>(pActionData->bChanged), 0, 0 },
++		    pActionData->activeOrigin, true);
++	}
++
+ 	return VRInputError_None;
+ }
+ 
++void BaseInput::ApplyInterstitialDismiss(InputDigitalActionData_t& data, const std::string& handPath)
++{
++	if (interstitialSnapshotsRemaining == 0) {
++		auto mailbox = GetBaseMailbox();
++		if (!mailbox || !mailbox->TakeInterstitialDismiss())
++			return;
++
++		interstitialSnapshotsRemaining = interstitialPressSnapshots + 1;
++		interstitialChanged = true;
++		interstitialChangeTime = std::chrono::steady_clock::now();
++		OOVR_LOG("Auto-dismissing Alyx interstitial with MenuDismiss");
++	}
++
++	// Merge with physical input. A held trigger keeps the action down on release.
++	if (data.bState)
++		return;
++
++	data.bActive = true;
++	data.bState = interstitialSnapshotsRemaining > 1;
++	data.bChanged = interstitialChanged;
++	data.fUpdateTime = std::chrono::duration<float>(interstitialChangeTime - std::chrono::steady_clock::now()).count();
++	GetInputSourceHandle((handPath + "/input/trigger").c_str(), &data.activeOrigin);
++}
++
+ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalogActionData_t* pActionData, uint32_t unActionDataSize,
+     VRInputValueHandle_t ulRestrictToDevice)
+ {
+@@ -1645,12 +1756,17 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 	ZeroMemory(pActionData, unActionDataSize);
+ 	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
+ 
++	const auto& device = actionReadDevice(ulRestrictToDevice);
++	auto& history = act->analogReadHistory[device];
++	const bool trace = oovr_global_configuration.LogActionReads();
++	std::array<ActionReadSample, 2> samples{};
++
+ 	XrActionStateGetInfo getInfo = { XR_TYPE_ACTION_STATE_GET_INFO };
+ 	getInfo.action = act->xr;
+ 
+ 	// Only return the input with the greatest magnitude
+ 	float maxLengthSq = 0;
+-	bool foundValidInput = false;
++	std::array<float, 3> selectedRaw{};
+ 
+ 	for (size_t i = 0; i < allSubactionPaths.size(); i++) {
+ 		XrPath subactionPath = allSubactionPaths[i];
+@@ -1665,6 +1781,8 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 		case ActionType::Vector1: {
+ 			XrActionStateFloat state = { XR_TYPE_ACTION_STATE_FLOAT };
+ 			OOVR_FAILED_XR_ABORT(xrGetActionStateFloat(xr_session.get(), &getInfo, &state));
++			if (trace)
++				samples[i] = { "float", state.isActive != XR_FALSE, state.currentState };
+ 
+ 			if (!state.isActive)
+ 				continue;
+@@ -1687,7 +1805,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 				continue;
+ 
+ 			maxLengthSq = lengthSq;
+-			foundValidInput = true;
++			selectedRaw = { state.currentState };
+ 
+ 			pActionData->x = currentState;
+ 			pActionData->y = 0;
+@@ -1695,18 +1813,13 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 			pActionData->bActive = state.isActive;
+ 			pActionData->activeOrigin = activeOriginFromSubaction(act, allSubactionPathNames[i].c_str());
+ 
+-			if (syncSerial > act->previousSerial) {
+-				act->deltaState.x = state.currentState - act->previousState.x;
+-				act->previousState.x = state.currentState;
+-				act->previousSerial = syncSerial;
+-			}
+-
+-			pActionData->deltaX = act->deltaState.x;
+ 			break;
+ 		}
+ 		case ActionType::Vector2: {
+ 			XrActionStateVector2f state = { XR_TYPE_ACTION_STATE_VECTOR2F };
+ 			OOVR_FAILED_XR_ABORT(xrGetActionStateVector2f(xr_session.get(), &getInfo, &state));
++			if (trace)
++				samples[i] = { "vector2f", state.isActive != XR_FALSE, state.currentState.x, state.currentState.y };
+ 
+ 			if (!state.isActive)
+ 				continue;
+@@ -1742,7 +1855,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 				continue;
+ 
+ 			maxLengthSq = normalizedLengthSq;
+-			foundValidInput = true;
++			selectedRaw = { state.currentState.x, state.currentState.y };
+ 
+ 			pActionData->x = normalizedState.x;
+ 			pActionData->y = normalizedState.y;
+@@ -1750,16 +1863,6 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 			pActionData->bActive = state.isActive;
+ 			pActionData->activeOrigin = activeOriginFromSubaction(act, allSubactionPathNames[i].c_str());
+ 
+-			if (syncSerial > act->previousSerial) {
+-				act->deltaState.x = state.currentState.x - act->previousState.x;
+-				act->deltaState.y = state.currentState.y - act->previousState.y;
+-				act->previousState.x = state.currentState.x;
+-				act->previousState.y = state.currentState.y;
+-				act->previousSerial = syncSerial;
+-			}
+-
+-			pActionData->deltaX = act->deltaState.x;
+-			pActionData->deltaY = act->deltaState.y;
+ 			break;
+ 		}
+ 		case ActionType::Vector3:
+@@ -1772,8 +1875,23 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+ 		}
+ 	}
+ 
+-	if (!foundValidInput) {
+-		pActionData->bActive = false;
++	if (pActionData->bActive) {
++		// Calculate deltas from the raw sample for the hand selected above.
++		if (history.serial != syncSerial) {
++			for (size_t axis = 0; axis < selectedRaw.size(); ++axis)
++				history.delta[axis] = selectedRaw[axis] - history.value[axis];
++			history.value = selectedRaw;
++			history.serial = syncSerial;
++		}
++		pActionData->deltaX = history.delta[0];
++		pActionData->deltaY = history.delta[1];
++		pActionData->deltaZ = history.delta[2];
++	}
++
++	if (trace) {
++		logActionRead(*act, device, history, samples,
++		    { pActionData->x, pActionData->y, pActionData->z, pActionData->deltaX, pActionData->deltaY, pActionData->deltaZ },
++		    pActionData->activeOrigin, false);
+ 	}
+ 
+ 	return VRInputError_None;
+@@ -2815,3 +2933,13 @@ ITrackedDevice::TrackedDeviceType BaseInput::ParseAndRemoveHandPrefix(std::strin
+ 
+ 	return ITrackedDevice::HAND_NONE;
+ }
++
++vr::EVRInputError BaseInput::GetEyeTrackingDataRelativeToNow(vr::VRActionHandle_t action, vr::ETrackingUniverseOrigin origin, float predictedSeconds, vr::VREyeTrackingData_t* data, uint32_t size)
++{
++	return vr::VRInputError_NoData;
++}
++
++vr::EVRInputError BaseInput::GetEyeTrackingDataForNextFrame(vr::VRActionHandle_t action, vr::ETrackingUniverseOrigin origin, vr::VREyeTrackingData_t* data, uint32_t size)
++{
++	return vr::VRInputError_NoData;
++}
+diff --git a/OpenOVR/Reimpl/BaseInput.h b/OpenOVR/Reimpl/BaseInput.h
+index 09286c41e1c6b965302f6e9d3014fe07116b9449..d7037ef26a3aa17e49e8f80e7d0a73f9149fab87 100644
+--- a/OpenOVR/Reimpl/BaseInput.h
++++ b/OpenOVR/Reimpl/BaseInput.h
+@@ -1,5 +1,9 @@
+ #pragma once
+ 
++#include <array>
++#include <chrono>
++#include <optional>
++
+ // Make this usable from DrvOpenXR to refresh the inputs after swapping sessions
+ // FIXME don't do that, it's ugly and slows down the build when modifying headers
+ 
+@@ -180,6 +184,9 @@ struct OOVR_InputBindingInfo_t {
+ 
+ class BaseInput {
+ public:
++	vr::EVRInputError GetEyeTrackingDataRelativeToNow(vr::VRActionHandle_t action, vr::ETrackingUniverseOrigin origin, float predictedSeconds, vr::VREyeTrackingData_t* data, uint32_t size);
++	vr::EVRInputError GetEyeTrackingDataForNextFrame(vr::VRActionHandle_t action, vr::ETrackingUniverseOrigin origin, vr::VREyeTrackingData_t* data, uint32_t size);
++
+ 	// Ctor/dtor
+ 	BaseInput();
+ 	~BaseInput();
+@@ -544,7 +551,7 @@ private:
+ 		bool click = false;
+ 
+ 		// The previous state for the dpad binding.
+-		bool lastState = false;
++		std::unordered_map<XrPath, bool> lastStateByHand;
+ 
+ 		// If custom thresholds are used for click action, which needs to be read as float (useful for Index touchpads)
+ 		bool customClickThresholds = false;
+@@ -560,12 +567,11 @@ private:
+ 		// the source click action this double click bindings is listening on
+ 		XrAction click_action;
+ 
+-		// when a click is received, it's timestamp is saved to be compared with the following click
+-		// when a second click is received (in the max_dclick_pause time window) it's reset back to 0
+-		XrTime first_click_time;
+-
+-		// the previous state of the double click binding
+-		bool last_state;
++		struct State {
++			XrTime firstClickTime = 0;
++			bool pressed = false;
++		};
++		std::unordered_map<XrPath, State> stateByHand;
+ 	};
+ 
+ 	enum class PoseBindingPoint {
+@@ -605,6 +611,13 @@ private:
+ 		float maxzone = 1.0;
+ 	};
+ 
++	struct ActionReadSample {
++		const char* source = "unsampled";
++		bool active = false;
++		float x = 0;
++		float y = 0;
++	};
++
+ 	struct Action {
+ 	private:
+ 		static constexpr size_t sources_size = 32;
+@@ -644,20 +657,22 @@ private:
+ 		// The indexes match up with allSubactionPaths
+ 		std::vector<XrSpace> actionSpaces;
+ 
+-		// Only used in float/vector actions, for calculating deltas
+-		struct {
+-			float x = 0;
+-			float y = 0;
+-			float z = 0;
+-		} previousState;
+-
+-		// The syncSerial from when previousState was populated.
+-		uint64_t previousSerial = 0;
++		struct ReadHistory {
++			std::optional<uint64_t> serial;
++			std::array<float, 3> value{};
++			std::array<float, 3> delta{};
++			bool changed = false;
++			std::optional<std::chrono::steady_clock::time_point> changeTime;
++			std::optional<std::array<float, 6>> lastLogged;
++		};
++		std::unordered_map<std::string, ReadHistory> digitalReadHistory, analogReadHistory;
+ 
+-		struct {
+-			float x = 0;
+-			float y = 0;
+-		} deltaState;
++		struct BooleanSample {
++			std::optional<uint64_t> serial;
++			XrActionStateBoolean state{ XR_TYPE_ACTION_STATE_BOOLEAN };
++			ActionReadSample raw;
++		};
++		std::unordered_map<XrPath, BooleanSample> booleanSamples;
+ 
+ 		// If this is a pose action, we calculate it from the legacy pose inputs rather than giving it
+ 		// it's own OpenXR action, since it may need some special transforms to make it line up properly.
+@@ -771,8 +786,12 @@ private:
+ 	// See GetSyncSerial
+ 	uint64_t syncSerial = 0;
+ 
+-	// For some reason, the behavior is different for digital input actions
+-	uint64_t syncSerialDigital = 0;
++	// Counts down through three input snapshots with the press held, then one release.
++	static constexpr unsigned interstitialPressSnapshots = 3;
++	void ApplyInterstitialDismiss(InputDigitalActionData_t& data, const std::string& handPath);
++	unsigned interstitialSnapshotsRemaining = 0;
++	bool interstitialChanged = false;
++	std::chrono::steady_clock::time_point interstitialChangeTime;
+ 
+ 	bool hasLoadedActions = false;
+ 	std::string loadedActionsPath;
+@@ -831,6 +850,11 @@ private:
+ 	ActionSet* cast_ASH(VRActionSetHandle_t);
+ 	static InputValueHandle* cast_IVH(VRInputValueHandle_t);
+ 	static std::shared_ptr<ITrackedDevice> ivhToDev(VRInputValueHandle_t handle);
++	static const std::string& actionReadDevice(VRInputValueHandle_t device);
++	static void logActionRead(const Action& action, const std::string& device, Action::ReadHistory& history,
++	    const std::array<ActionReadSample, 2>& samples, const std::array<float, 6>& result, VRInputValueHandle_t origin,
++	    bool digital);
++
+ 	static bool checkRestrictToDevice(vr::VRInputValueHandle_t restrict, XrPath subactionPath);
+ 	static ITrackedDevice::TrackedDeviceType ParseAndRemoveHandPrefix(std::string& toModify);
+ 
+@@ -847,7 +871,7 @@ private:
+ 	/**
+ 	 * Get the state for a digital action, which could be bound to a DPad action.
+ 	 */
+-	XrResult getBooleanOrDpadData(const InteractionProfile* profile, Action& action, const XrActionStateGetInfo* getInfo, XrActionStateBoolean* state);
++	XrResult getBooleanOrDpadData(const InteractionProfile* profile, Action& action, const XrActionStateGetInfo* getInfo, XrActionStateBoolean* state, ActionReadSample& raw);
+ 
+ 	/**
+ 	 * Uses the finger tracking extensions to generate a skeletal summary.
+diff --git a/OpenOVR/Reimpl/BaseMailbox.cpp b/OpenOVR/Reimpl/BaseMailbox.cpp
+index 2512022035a5bc44684186e02b42e2463eccd4ad..f1e46bd64c3d1bab24a7731cb6fd2929104655e0 100644
+--- a/OpenOVR/Reimpl/BaseMailbox.cpp
++++ b/OpenOVR/Reimpl/BaseMailbox.cpp
+@@ -3,6 +3,10 @@
+ #define BASE_IMPL
+ 
+ #include "BaseMailbox.h"
++#include "Misc/Config.h"
++#include "json/json.h"
++
++#include <cstring>
+ 
+ typedef BaseMailbox::MboxErr MboxErr;
+ 
+@@ -25,9 +29,26 @@ MboxErr BaseMailbox::UnregisterMailbox(OOVR_mbox_handle mbox)
+ MboxErr BaseMailbox::SendMessage(OOVR_mbox_handle mbox, const char* type, const char* message)
+ {
+ 	OOVR_LOGF("Pretending to send mailbox message, type '%s' contents '%s'", type, message);
++	if (oovr_global_configuration.AutoDismissInterstitials() && type && message && std::strcmp(type, "hlvr/interstitials") == 0) {
++		Json::Value payload;
++		Json::Reader reader;
++		if (reader.parse(message, message + std::strlen(message), payload, false)
++		    && payload.isObject() && payload["type"] == "show_message") {
++			pendingInterstitialDismisses.fetch_add(1, std::memory_order_relaxed);
++		}
++	}
+ 	return VR_MBox_None;
+ }
+ 
++bool BaseMailbox::TakeInterstitialDismiss()
++{
++	// BaseInput is the sole consumer. The mailbox can enqueue from another thread.
++	if (pendingInterstitialDismisses.load(std::memory_order_relaxed) == 0)
++		return false;
++	pendingInterstitialDismisses.fetch_sub(1, std::memory_order_relaxed);
++	return true;
++}
++
+ MboxErr BaseMailbox::ReadMessage(OOVR_mbox_handle mboxHandle, char* outBuf, uint32_t outBufLen, uint32_t* msgLen)
+ {
+ 	// Read message function
+diff --git a/OpenOVR/Reimpl/BaseMailbox.h b/OpenOVR/Reimpl/BaseMailbox.h
+index 6424729a0f2cfe235e6e77d386ae05c61b0f096d..4bbdbd914b55a3e44b504da469d6ab0f622b8d83 100644
+--- a/OpenOVR/Reimpl/BaseMailbox.h
++++ b/OpenOVR/Reimpl/BaseMailbox.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <atomic>
++
+ #include "../BaseCommon.h"
+ #include "custom_interfaces/IVRMailbox_001.h"
+ 
+@@ -22,6 +24,11 @@ public:
+ 	MboxErr SendMessage(OOVR_mbox_handle mbox, const char* type, const char* message);
+ 
+ 	MboxErr ReadMessage(OOVR_mbox_handle mbox, char* outBuf, uint32_t outBufLen, uint32_t* msgLen);
++
++	bool TakeInterstitialDismiss();
++
++private:
++	std::atomic<unsigned> pendingInterstitialDismisses{ 0 };
+ };
+ 
+ typedef BaseMailbox::MboxErr OOVR_vrmb_typeb;
+diff --git a/OpenOVR/Reimpl/BaseSystem.cpp b/OpenOVR/Reimpl/BaseSystem.cpp
+index 60b52640e3d55f39cfc735ac7e5101326c773709..bd66abbde8b0a229578350aca5d1777b822836ef 100644
+--- a/OpenOVR/Reimpl/BaseSystem.cpp
++++ b/OpenOVR/Reimpl/BaseSystem.cpp
+@@ -194,6 +194,30 @@ void BaseSystem::GetOutputDevice(uint64_t* pnDevice, ETextureType textureType, V
+ {
+ 
+ 	switch (textureType) {
++	case TextureType_DirectX:
++	case TextureType_DirectX12: {
++		if (!pnDevice)
++			break;
++		*pnDevice = 0;
++#if defined(SUPPORT_DX) && defined(SUPPORT_DX11)
++		if (xr_instance == XR_NULL_HANDLE || xr_system == XR_NULL_SYSTEM_ID
++		    || !xr_ext || !xr_ext->xrGetD3D11GraphicsRequirementsKHR_Available())
++			break;
++
++		XrGraphicsRequirementsD3D11KHR requirements = { XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR };
++		XrResult result = xr_ext->xrGetD3D11GraphicsRequirementsKHR(xr_instance, xr_system, &requirements);
++		if (XR_SUCCEEDED(result)) {
++			const LUID& luid = requirements.adapterLuid;
++			*pnDevice = (static_cast<uint64_t>(static_cast<uint32_t>(luid.HighPart)) << 32)
++			    | static_cast<uint32_t>(luid.LowPart);
++		}
++#endif
++		break;
++	}
++	case TextureType_SharedTextureHandle:
++		if (pnDevice)
++			*pnDevice = 0;
++		break;
+ 	case TextureType_Vulkan: {
+ #if defined(SUPPORT_VK)
+ 		VkPhysicalDevice physDev;
+@@ -875,3 +899,30 @@ void BaseSystem::ResetSeatedZeroPose()
+ 		}
+ 	}
+ }
++
++bool BaseSystem::PollNextEventWithPoseAndOverlays(vr::ETrackingUniverseOrigin origin, vr::VREvent_t* event, uint32_t size, vr::TrackedDevicePose_t* pose, vr::VROverlayHandle_t* overlay)
++{
++	if (overlay)
++		*overlay = vr::k_ulOverlayHandleInvalid;
++	return PollNextEventWithPose(origin, event, size, pose);
++}
++
++bool BaseSystem::ComputeDistortionSet(vr::EVREye eye, vr::EVRDistortionChannel channel, bool ndc, uint32_t count, const vr::DistortionCoordinate_t* input, vr::DistortionCoordinate_t* output)
++{
++	return false;
++}
++
++bool BaseSystem::GetEyeTrackedFoveationCenter(vr::HmdVector2_t* left, vr::HmdVector2_t* right)
++{
++	return false;
++}
++
++bool BaseSystem::GetEyeTrackedFoveationCenterForProjection(const vr::HmdMatrix44_t* projection, vr::HmdVector2_t* center)
++{
++	return false;
++}
++
++vr::EVRInitError BaseSystem::SetSDKVersion(uint32_t major, uint32_t minor, uint32_t build)
++{
++	return vr::VRInitError_None;
++}
+diff --git a/OpenOVR/Reimpl/BaseSystem.h b/OpenOVR/Reimpl/BaseSystem.h
+index 53ec20117d2c3305d2e507294e9fce8f902839b8..619ab210ca3dff420c1c0ac54d15b04748376aaf 100644
+--- a/OpenOVR/Reimpl/BaseSystem.h
++++ b/OpenOVR/Reimpl/BaseSystem.h
+@@ -33,6 +33,12 @@ private:
+ 	uint64_t frameNumber = 0;
+ 
+ public:
++	bool PollNextEventWithPoseAndOverlays(vr::ETrackingUniverseOrigin origin, vr::VREvent_t* event, uint32_t size, vr::TrackedDevicePose_t* pose, vr::VROverlayHandle_t* overlay);
++	bool ComputeDistortionSet(vr::EVREye eye, vr::EVRDistortionChannel channel, bool ndc, uint32_t count, const vr::DistortionCoordinate_t* input, vr::DistortionCoordinate_t* output);
++	bool GetEyeTrackedFoveationCenter(vr::HmdVector2_t* left, vr::HmdVector2_t* right);
++	bool GetEyeTrackedFoveationCenterForProjection(const vr::HmdMatrix44_t* projection, vr::HmdVector2_t* center);
++	vr::EVRInitError SetSDKVersion(uint32_t major, uint32_t minor, uint32_t build);
++
+ 	// To be called by other base classes
+ 	void _OnPostFrame();
+ 	void _EnqueueEvent(const vr::VREvent_t& e);

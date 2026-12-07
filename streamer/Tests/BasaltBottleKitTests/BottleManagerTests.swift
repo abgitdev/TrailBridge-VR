@@ -578,7 +578,11 @@ final class BottleManagerTests: XCTestCase {
         try manager.saveProfile(profile)
         XCTAssertEqual(try manager.loadProfile("beat-saber"), profile)
 
-        let artifact = temporary.appendingPathComponent("openvr_api.dll")
+        let artifact = manager.bundledOpenCompositeURL
+        XCTAssertEqual(artifact.path, repo.appendingPathComponent(
+            "runtime/build/opencomposite/fork-install/x86_64-windows/openvr_api.dll").path)
+        try FileManager.default.createDirectory(
+            at: artifact.deletingLastPathComponent(), withIntermediateDirectories: true)
         let replacement = peDLL(marker: 1) + Data("OCOVR OpenComposite".utf8)
         try replacement.write(to: artifact)
         let target = prefix.appendingPathComponent(
@@ -590,7 +594,7 @@ final class BottleManagerTests: XCTestCase {
 
         XCTAssertEqual(
             try manager.installOpenComposite(
-                profileName: profile.name, artifact: artifact, targetDLL: target),
+                profileName: profile.name, targetDLL: target),
             target.standardizedFileURL)
         XCTAssertEqual(try Data(contentsOf: target), replacement)
         XCTAssertEqual(
@@ -607,21 +611,24 @@ final class BottleManagerTests: XCTestCase {
         let ini = target.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
         XCTAssertEqual(try manager.openVRTargets(profileName: profile.name), [target])
         // Reinstallation of OpenComposite retains the original.
-        let cache = manager.openCompositeCacheURL(for: .x64)
-        XCTAssertEqual(try Data(contentsOf: cache), replacement)
-        try FileManager.default.removeItem(at: cache)
         XCTAssertTrue(try manager.isOpenComposite(at: target))
-        XCTAssertEqual(try Data(contentsOf: cache), replacement)
-        _ = try manager.installOpenComposite(profileName: profile.name, artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: profile.name, targetDLL: target)
         XCTAssertEqual(try Data(contentsOf: backup), original)
+        // Another OpenComposite build in the game is replaced at the next Play.
+        let upstreamBuild = peDLL(marker: 4) + Data("OCOVR OpenComposite upstream".utf8)
+        try upstreamBuild.write(to: target)
+        XCTAssertTrue(try manager.repairOpenComposite(profileName: profile.name))
+        XCTAssertEqual(try Data(contentsOf: target), replacement)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+        XCTAssertFalse(try manager.repairOpenComposite(profileName: profile.name))
         // Steam restores a newer original: refresh the backup during repair.
         let newerOriginal = peDLL(marker: 3)
         try newerOriginal.write(to: target)
         XCTAssertFalse(try manager.isOpenComposite(at: target))
-        try FileManager.default.removeItem(at: cache)
+        try FileManager.default.removeItem(at: artifact)
         XCTAssertThrowsError(try manager.repairOpenComposite(profileName: profile.name))
         XCTAssertEqual(try Data(contentsOf: target), newerOriginal)
-        try replacement.write(to: cache)
+        try replacement.write(to: artifact)
         XCTAssertTrue(try manager.repairOpenComposite(profileName: profile.name))
         XCTAssertEqual(try Data(contentsOf: backup), newerOriginal)
         XCTAssertEqual(try Data(contentsOf: target), replacement)
@@ -635,16 +642,16 @@ final class BottleManagerTests: XCTestCase {
 
         let userINI = "; My settings\ninitUsingVulkan=true\n"
         try userINI.write(to: ini, atomically: true, encoding: .utf8)
-        _ = try manager.installOpenComposite(profileName: profile.name, artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: profile.name, targetDLL: target)
         try manager.uninstallOpenComposite(profileName: profile.name, targetDLL: target)
         XCTAssertEqual(try String(contentsOf: ini, encoding: .utf8), userINI)
         try FileManager.default.removeItem(at: ini)
 
-        // Wrong architecture and MZ-only artifacts are rejected before any changes.
-        for invalid in [peDLL(x64: false), Data([0x4d, 0x5a])] {
-            try invalid.write(to: artifact)
+        // A missing, damaged or 32-bit bundled build is rejected before any changes.
+        for invalid in [peDLL(x64: false) + Data("OCOVR OpenComposite".utf8), Data([0x4d, 0x5a]), peDLL(), nil] {
+            if let invalid { try invalid.write(to: artifact) } else { try FileManager.default.removeItem(at: artifact) }
             XCTAssertThrowsError(try manager.installOpenComposite(
-                profileName: profile.name, artifact: artifact, targetDLL: target))
+                profileName: profile.name, targetDLL: target))
             XCTAssertEqual(try Data(contentsOf: target), original)
             XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
         }
@@ -652,7 +659,7 @@ final class BottleManagerTests: XCTestCase {
 
         let escaped = temporary.appendingPathComponent("openvr_api.dll")
         XCTAssertThrowsError(try manager.installOpenComposite(
-            profileName: profile.name, artifact: artifact, targetDLL: escaped))
+            profileName: profile.name, targetDLL: escaped))
 
         let outside = temporary.appendingPathComponent("outside", isDirectory: true)
         try FileManager.default.createDirectory(
@@ -661,7 +668,7 @@ final class BottleManagerTests: XCTestCase {
         try FileManager.default.createSymbolicLink(
             at: redirect, withDestinationURL: outside)
         XCTAssertThrowsError(try manager.installOpenComposite(
-            profileName: profile.name, artifact: artifact,
+            profileName: profile.name,
             targetDLL: redirect.appendingPathComponent("openvr_api.dll")))
 
         for invalid in [escaped, redirect.appendingPathComponent("openvr_api.dll"),
@@ -679,7 +686,7 @@ final class BottleManagerTests: XCTestCase {
             for destination in [external, outside.appendingPathComponent("missing.dll")] {
                 try FileManager.default.createSymbolicLink(at: location, withDestinationURL: destination)
                 XCTAssertThrowsError(try manager.installOpenComposite(
-                    profileName: profile.name, artifact: artifact, targetDLL: target))
+                    profileName: profile.name, targetDLL: target))
                 XCTAssertThrowsError(try manager.uninstallOpenComposite(profileName: profile.name, targetDLL: target))
                 XCTAssertEqual(try Data(contentsOf: external), original)
                 try FileManager.default.removeItem(at: location)

@@ -15,7 +15,12 @@
 #                                  default: runtime/build/_deps/openxr_sdk-src
 #   BASALT_DXMT_BUILD_DIR          the built DXMT fork;
 #                                  default: runtime/build/dxmt/fork-install
+#   BASALT_OPENCOMPOSITE_BUILD_DIR the built OpenComposite fork;
+#                                  default: runtime/build/opencomposite/fork-install
 # A relative path is taken from the folder the command is run in.
+#
+# The OpenComposite source archive (GPL-3.0 corresponding source of the DLL in
+# the app) is copied next to the DMG; publish it with the DMG.
 #
 # Writes only to .local/dist, the runtime build folder, its own Swift build
 # folder (.local/cache/swift-dmg) and the build's temporary folder.
@@ -26,7 +31,8 @@ set -euo pipefail
 
 readonly repo_dir=${0:A:h:h}
 # Before the wrapper changes the working directory.
-for variable in BASALT_DMG_RUNTIME_BUILD_DIR BASALT_OPENXR_SDK_SOURCE_DIR BASALT_DXMT_BUILD_DIR; do
+for variable in BASALT_DMG_RUNTIME_BUILD_DIR BASALT_OPENXR_SDK_SOURCE_DIR BASALT_DXMT_BUILD_DIR \
+    BASALT_OPENCOMPOSITE_BUILD_DIR; do
     [[ -z ${(P)variable:-} ]] || export "$variable=${${(P)variable}:a}"
 done
 if [[ ${BASALT_REPO_ROOT:-} != "$repo_dir" ]]; then
@@ -63,6 +69,7 @@ readonly swift_build_dir="$repo_dir/.local/cache/swift-dmg"
 readonly runtime_build_dir=${${BASALT_DMG_RUNTIME_BUILD_DIR:-$repo_dir/runtime/build-dmg}:a}
 readonly openxr_source_dir=${${BASALT_OPENXR_SDK_SOURCE_DIR:-$repo_dir/runtime/build/_deps/openxr_sdk-src}:a}
 readonly dxmt_dir=${${BASALT_DXMT_BUILD_DIR:-$repo_dir/runtime/build/dxmt/fork-install}:a}
+readonly opencomposite_dir=${${BASALT_OPENCOMPOSITE_BUILD_DIR:-$repo_dir/runtime/build/opencomposite/fork-install}:a}
 
 # The path with its links resolved, also for a folder that does not exist yet.
 real_path() {
@@ -80,13 +87,13 @@ real_path() {
 readonly runtime_build_real=$(real_path "$runtime_build_dir")
 [[ ${(L)runtime_build_real}/ != */runtime/build/* ]] ||
     fail "BASALT_DMG_RUNTIME_BUILD_DIR must not be in a runtime/build folder"
-for input in "$repo_dir/runtime" "$openxr_source_dir" "$dxmt_dir"; do
+for input in "$repo_dir/runtime" "$openxr_source_dir" "$dxmt_dir" "$opencomposite_dir"; do
     [[ ${(L)$(real_path "$input")}/ != ${(L)runtime_build_real}/* ]] ||
         fail "BASALT_DMG_RUNTIME_BUILD_DIR must not hold the build's inputs"
 done
 
 for tool in swift cmake codesign hdiutil ditto plutil shasum perl strip file xattr \
-    x86_64-w64-mingw32-g++; do
+    x86_64-w64-mingw32-g++ llvm-readobj; do
     command -v "$tool" >/dev/null 2>&1 || fail "required tool is unavailable: $tool"
 done
 [[ -x /usr/libexec/PlistBuddy ]] || fail "required tool is unavailable: /usr/libexec/PlistBuddy"
@@ -99,7 +106,7 @@ done
 # published.
 readonly dmg_path="$dist_dir/$dmg_name"
 rm -rf "$app_dir"
-rm -f "$dmg_path" "$dmg_path.sha256"
+rm -f "$dmg_path" "$dmg_path.sha256" "$dist_dir"/OpenComposite-*-source.tar.gz(N)
 
 # The build number counts commits, so it does not tell such a build apart.
 if uncommitted=$(git -C "$repo_dir" status --porcelain 2>/dev/null) && [[ -n $uncommitted ]]; then
@@ -224,6 +231,27 @@ else
     print "note: no DXMT source tree next to the artifacts; the patch set was not compared"
 fi
 
+# --- OpenComposite fork -------------------------------------------------------
+
+step "OpenComposite fork (${opencomposite_dir})"
+[[ -d $opencomposite_dir ]] ||
+    fail "the OpenComposite fork is not built: run runtime/scripts/build-opencomposite-fork.zsh"
+BASALT_OPENCOMPOSITE_BUILD_DIR="$opencomposite_dir" \
+    "$repo_dir/runtime/scripts/verify-opencomposite-artifacts.zsh"
+# build-opencomposite-fork.zsh records the patch set in the commit it builds from.
+readonly opencomposite_source_dir="${opencomposite_dir:h}/src"
+[[ -d $opencomposite_source_dir/.git ]] ||
+    fail "no OpenComposite source tree next to the artifacts: run runtime/scripts/build-opencomposite-fork.zsh"
+patches_sha=$(cat "$repo_dir"/runtime/opencomposite-fork/patches/*.patch \
+    "$repo_dir/runtime/opencomposite-fork/openvr-headers.txt" | shasum -a 256 | awk '{print $1}')
+git -C "$opencomposite_source_dir" log -1 --format=%B | grep -Fq "patches-sha ${patches_sha}" ||
+    fail "the OpenComposite fork was built from other patches: run runtime/scripts/build-opencomposite-fork.zsh"
+LC_ALL=C grep -aqE "TrailBridgeVR-[0-9a-f]{8}-${patches_sha[1,8]}" \
+    "$opencomposite_dir/x86_64-windows/openvr_api.dll" ||
+    fail "the OpenComposite DLL was built from other patches: run runtime/scripts/build-opencomposite-fork.zsh"
+print "PASS: the OpenComposite fork matches runtime/opencomposite-fork/patches"
+readonly opencomposite_sources=("$opencomposite_dir"/OpenComposite-*-source.tar.gz(N))
+
 # --- App bundle ---------------------------------------------------------------
 
 step "App bundle"
@@ -233,7 +261,8 @@ umask 022
 mkdir -p "$macos_dir" "$resources_dir" \
     "$support_dir/runtime/build/bin" \
     "$support_dir/runtime/build/dxmt/fork-install/x86_64-unix" \
-    "$support_dir/runtime/build/dxmt/fork-install/x86_64-windows"
+    "$support_dir/runtime/build/dxmt/fork-install/x86_64-windows" \
+    "$support_dir/runtime/build/opencomposite/fork-install/x86_64-windows"
 
 cp "$swift_bin_dir/BasaltVR" "$macos_dir/TrailBridgeVR"
 cp "$swift_bin_dir/basalt-streamer" "$swift_bin_dir/basaltctl" "$macos_dir/"
@@ -259,6 +288,8 @@ for name in d3d10core.dll d3d11.dll dxgi.dll winemetal.dll; do
     cp "$dxmt_dir/x86_64-windows/$name" \
         "$support_dir/runtime/build/dxmt/fork-install/x86_64-windows/$name"
 done
+cp "$opencomposite_dir/x86_64-windows/openvr_api.dll" \
+    "$support_dir/runtime/build/opencomposite/fork-install/x86_64-windows/openvr_api.dll"
 
 # Only what Git tracks or would add: an ignored note or screenshot in these
 # folders stays out of the app. A file that is not committed yet is named.
@@ -306,7 +337,7 @@ xattr -cr "$app_dir"
 # winemetal.so, for one). Each folder that took part in the build is replaced
 # by a neutral name of the same length, which keeps every binary offset.
 private_prefixes=("$repo_dir")
-for directory in "$runtime_build_dir" "$openxr_source_dir" "$dxmt_dir"; do
+for directory in "$runtime_build_dir" "$openxr_source_dir" "$dxmt_dir" "$opencomposite_dir"; do
     [[ $directory != "$repo_dir"/* ]] || continue
     # An input from another checkout: binaries built there name that checkout.
     if [[ $directory == */runtime/build* ]]; then
@@ -485,9 +516,12 @@ hdiutil verify "$dmg_path"
     shasum -a 256 "$dmg_name" > "$dmg_name.sha256"
     chmod 644 "$dmg_name" "$dmg_name.sha256"
 )
+cp "${opencomposite_sources[1]}" "$dist_dir/"
+chmod 644 "$dist_dir/${opencomposite_sources[1]:t}"
 
 print
 print "Built    $dmg_path"
 print "Checksum $(cat "$dmg_path.sha256")"
 print "App      $app_dir (version ${version}, build ${build_number})"
+print "Source   $dist_dir/${opencomposite_sources[1]:t} (OpenComposite, GPL-3.0: publish it with the DMG)"
 print "Signed ad hoc only: no Developer ID, not notarized. Wine is not included."

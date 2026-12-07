@@ -3,10 +3,10 @@ SHELL := /bin/zsh
 
 REPO_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
-.PHONY: help doctor doctor-runtime doctor-dxmt check test build app runtime-build runtime-test dxmt-verify dxmt-test release
+.PHONY: help doctor doctor-runtime doctor-dxmt check test build app runtime-build runtime-test dxmt-verify dxmt-test opencomposite-build opencomposite-verify opencomposite-test release
 
 help: ## Show the supported contributor commands.
-	@awk 'BEGIN {FS = ":.*## "; print "TrailBridge VR contributor commands:"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "; print "TrailBridge VR contributor commands:"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 doctor: ## Check the core macOS and Swift development environment.
 	@scripts/doctor.zsh --core
@@ -41,6 +41,15 @@ dxmt-verify: ## Inspect built DXMT artifacts without requiring physical Metal ac
 
 dxmt-test: ## Run the complete pinned Wine/DXMT graphics suite.
 	@runtime/scripts/test-dxmt.zsh
+
+opencomposite-build: ## Build the bundled OpenComposite fork (Windows x64 DLL).
+	@runtime/scripts/build-opencomposite-fork.zsh
+
+opencomposite-verify: ## Inspect the built OpenComposite fork.
+	@runtime/scripts/verify-opencomposite-artifacts.zsh
+
+opencomposite-test: ## Load the built OpenComposite fork in Wine.
+	@runtime/scripts/test-opencomposite.zsh
 
 release: ## Build the TrailBridge VR DMG
 	@packaging/build-dmg.zsh

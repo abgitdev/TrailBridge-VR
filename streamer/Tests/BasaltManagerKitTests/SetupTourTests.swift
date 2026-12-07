@@ -419,7 +419,7 @@ final class SetupTourTests: XCTestCase {
             hint = try shown(tour)
             XCTAssertEqual(hint.label, "Game · step 5 of 5")
             XCTAssertEqual(hint.text, "The game is marked “SET UP OPENVR”. Click that label and turn on "
-                + "“OpenVR support”; if asked, click “Download and turn on”. Then click “Done”.")
+                + "“OpenVR support”. Then click “Done”.")
             XCTAssertEqual(hint.target, .libraryStatusChip(self.game))
             XCTAssertEqual(hint.section, .library)
             XCTAssertEqual(hint.buttons, [.back, .help])
@@ -1282,7 +1282,7 @@ final class SetupTourTests: XCTestCase {
                 + "Other games may show “SET UP OPENVR” here.")
             feed(&game) { $0.openVRBadges = [self.game: .needsSetup] }
             XCTAssertEqual(try shown(game).text, "The game is marked “SET UP OPENVR”. Click that label and turn on "
-                + "“OpenVR support”; if asked, click “Download and turn on”. Then click “Done”.")
+                + "“OpenVR support”. Then click “Done”.")
             // Still a review: the label turning ready moves nothing.
             feed(&game) { $0.openVRBadges = [self.game: .installed] }
             XCTAssertEqual(game.phase, .step(.gameOpenVR))
@@ -1631,7 +1631,7 @@ final class SetupTourTests: XCTestCase {
             expect(try text(.game, stop, at: .gameStopSteam), names: .libraryPlay, .commonStop)
             let label = LearningFixture.withGame.with { $0.openVRBadges = [self.game: .needsSetup] }
             expect(try text(.game, label, at: .gameOpenVR),
-                   names: .libraryOpenVRSetup, .openVRTitle, .openVRDownloadEnable, .sheetDone)
+                   names: .libraryOpenVRSetup, .openVRTitle, .sheetDone)
 
             let options = optionsFacts
             expect(try text(.launchOptions, options.with { $0.session = .windowsApp }, at: .optionsStop),

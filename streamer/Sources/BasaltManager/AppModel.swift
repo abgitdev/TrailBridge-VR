@@ -840,10 +840,10 @@ final class BasaltAppModel: ObservableObject {
         }
     }
 
-    func installOpenComposite(profileName: String, artifact: URL, target: URL) async throws {
+    func installOpenComposite(profileName: String, target: URL) async throws {
         let manager = manager
         let installed = try await Task.detached {
-            try manager.installOpenComposite(profileName: profileName, artifact: artifact, targetDLL: target)
+            try manager.installOpenComposite(profileName: profileName, targetDLL: target)
         }.value
         if installed.standardizedFileURL != target.standardizedFileURL {
             appendLog(L10n.string(.modelOpenVRRuntimeInstalled))

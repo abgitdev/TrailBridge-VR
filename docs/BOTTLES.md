@@ -90,14 +90,31 @@ fails with a message asking for the executable in Edit Launch Profile….
 
 ## OpenComposite
 
-OpenComposite is a separate GPL-3.0 project by its authors and is never bundled with TrailBridge.
-In Library → More → OpenVR Support… (also available in Edit Launch Profile…), select a game DLL.
-Download Official Build… asks for confirmation before downloading the matching x64 or x86 DLL
-from the [official OpenComposite site](https://znix.xyz/OpenComposite/). The app saves it under
-`Downloads/OpenComposite/<arch>/openvr_api.dll` in its data folder and displays its size and
-SHA-256 after validating the PE architecture. Alternatively, use Choose File… for your own DLL.
-Install OpenVR Support preserves the original; Uninstall OpenVR Support restores it and removes
-only an ini starting with `; Managed by BasaltVR`. Existing user configuration is preserved.
+TrailBridge VR includes its own build of [OpenComposite](https://gitlab.com/znixian/OpenOVR)
+(GPL-3.0-or-later): upstream commit `a27e7e6a64bd` with the patches in
+[runtime/opencomposite-fork](../runtime/opencomposite-fork/README.md), which add the OpenVR
+interface versions current Steam games ask for. It is a Windows x64 DLL at
+`runtime/build/opencomposite/fork-install/x86_64-windows/openvr_api.dll` in a checkout
+(`runtime/scripts/build-opencomposite-fork.zsh` builds it) and in the app's
+`Contents/Resources/BasaltVR`. Nothing is downloaded when OpenVR support is turned on.
+
+In Library → More → OpenVR Support… (also available in Edit Launch Profile…), select a game DLL
+and turn the switch on. Install OpenVR Support preserves the original; Uninstall OpenVR Support
+restores it and removes only an ini starting with `; Managed by BasaltVR`. Existing user
+configuration is preserved.
+
+Every Play repairs the set-up after Steam has finished updating and writes the bundled build
+wherever OpenComposite is set up: a game DLL that Steam restored, an OpenComposite DLL from an
+earlier TrailBridge version or from the OpenComposite site, and the bottle's runtime copy in
+`C:\OpenComposite\bin`. A newer app therefore brings its OpenComposite to every game at the next
+Play. Earlier versions kept a downloaded copy under `Downloads/OpenComposite/` in the data folder;
+it is no longer read and can be deleted.
+
+32-bit games (an x86 `openvr_api.dll`) are not supported: the build's OpenVR interface tables
+follow the Windows x64 calling convention only. OpenVR Support cannot be turned on for them. A
+32-bit game that an earlier version set up keeps its OpenComposite DLL, and turning OpenVR
+Support off restores the game's own DLL. When Steam replaces that DLL, the next Play stops once
+with a message and turns OpenVR Support off for the game.
 
 If a module beside a game's `openvr_api.dll` imports a Valve internal accessor missing from
 OpenComposite, such as Alyx's `VRControlPanel`, TrailBridge keeps Valve's DLL and installs
@@ -106,16 +123,15 @@ alone still uses DLL replacement. TrailBridge saves each Windows user's previous
 `openvrpaths.vrpath` and restores it when the last runtime-mode profile in the bottle turns off
 OpenVR Support or is deleted. Runtime mode also preserves a user-owned `opencomposite.ini`.
 
-The command-line installer accepts a separately obtained DLL and the exact target inside the managed prefix:
+The command-line installer sets up the bundled build for the exact target inside the managed prefix:
 
 ```sh
 swift run --package-path streamer basaltctl opencomposite install beat-saber-steam \
-  --artifact /path/to/openvr_api.dll \
   --target "$HOME/Library/Application Support/BasaltVR/Bottles/beat-saber/prefix/drive_c/Program Files (x86)/Steam/steamapps/common/Beat Saber/Beat Saber_Data/Plugins/x86_64/openvr_api.dll"
 ```
 
-The installer requires a PE DLL matching the existing game DLL’s x64 or x86 architecture and an
-`openvr_api.dll` destination below that bottle’s prefix, with no symlinks in its target paths.
+The installer requires an x64 game DLL and an `openvr_api.dll` destination below that bottle’s
+prefix, with no symlinks in its target paths.
 The game DLL’s first version is retained as
 `openvr_api.dll.basalt-original`. The generated `opencomposite.ini` uses the D3D11 path
 (`initUsingVulkan=false`).
@@ -152,7 +168,7 @@ font registry where Wine lists the Mac's fonts; without it VTOL VR shows its set
 menus without labels. Fonts already in the folder, under either name, are left as they are. Arial
 is not distributed with TrailBridge.
 
-The generated OpenComposite ini must contain only options understood by the pinned OpenComposite
+The generated OpenComposite ini must contain only options understood by the bundled OpenComposite
 build: it sets `initUsingVulkan=false`. Unknown options can abort initialization. Audio stays on
 the host BlackHole route: `--route-audio` sets and verifies the device's nominal sample rate
 at 48 kHz before temporarily directing application output into the loopback. If the rate cannot

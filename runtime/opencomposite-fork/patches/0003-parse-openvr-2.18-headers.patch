@@ -1,0 +1,51 @@
+diff --git a/scripts/libparse.py b/scripts/libparse.py
+index 03100a824dd452e4d8aa752a930fcb1a505c60a1..a71b4b0960847cc5b8363fc06b4c10b6c4b0e59a 100644
+--- a/scripts/libparse.py
++++ b/scripts/libparse.py
+@@ -9,7 +9,7 @@ regex = re.compile(regex_src)
+ arg_src = r"(?P<type>[^=]+ \**)(?P<name>\w+)(?: = (?P<default>.*))?"
+ argr = re.compile(arg_src)
+ 
+-typedecl = re.compile(r"^(?:enum|struct)\s+(?P<name>\w+)$")
++typedecl = re.compile(r"^(?:enum(?: class)?|struct)\s+(?P<name>\w+)(?:\s*:\s*\w+)?$")
+ 
+ typedef = re.compile(r"^typedef\s+(?P<def>[\w\s\d_\*&]+)\s+(?P<name>\w+);$")
+ typedef_struct = re.compile(r"^typedef\s+(?:struct|union)$")
+@@ -40,7 +40,7 @@ def nice_lines(fi):
+             line = carry + line
+             carry = None
+ 
+-        if line[-1] == "," or line[-1] == "\\":
++        if line[-1] in ",\\(":
+             carry = line
+             continue
+ 
+diff --git a/scripts/split_headers.py b/scripts/split_headers.py
+index 3fc98b3f6ddc4079540f3ad9e16e7c51c6953e82..6a321d8275ca3f888d283ec16eb014e9e3164b8a 100644
+--- a/scripts/split_headers.py
++++ b/scripts/split_headers.py
+@@ -45,6 +45,10 @@ versions = [
+     "1.16.8",
+     "1.23.7",
+     "2.5.1",
++    "2.12.1",
++    "2.12.14",
++    "2.15.6",
++    "2.18.4",
+ ]
+ 
+ driver_versions = [
+@@ -315,7 +319,12 @@ for version in versions[::-1]:
+     print("Reading: " + feed)
+ 
+     with open(input_dir / feed, "r") as headerfile:
+-        appapi_imports = split_header(headerfile)
++        text = headerfile.read()
++        # The amalgamation has no section comment for its inline client API.
++        # Keep that block out of the final interface namespace.
++        client_api = "\nnamespace vr\n{\n#if !defined( OPENVR_INTERFACE_INTERNAL )"
++        text = text.replace(client_api, "\n// openvr_api.h" + client_api)
++        appapi_imports = split_header(io.StringIO(text))
+ 
+ # Does the same thing with driver versions.
+ for version in driver_versions[::-1]:

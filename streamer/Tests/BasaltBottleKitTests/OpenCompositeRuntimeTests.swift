@@ -3,8 +3,8 @@ import XCTest
 @testable import BasaltBottleKit
 
 final class OpenCompositeRuntimeTests: XCTestCase {
-    func testRuntimeMigratesRepairsAndUninstallsForBothArchitectures() throws {
-        for architecture in [OpenCompositeArchitecture.x64, .x86] {
+    func testRuntimeMigratesRepairsAndUninstalls() throws {
+        for architecture in [OpenCompositeArchitecture.x64] {
             let fixture = try makeFixture(architecture)
             let (manager, prefix, target, artifact) = fixture
             let original = try Data(contentsOf: target)
@@ -20,8 +20,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
                                 "VR_IsInterfaceVersionValid", "VR_GetVRInitErrorAsSymbol",
                              ]).write(to: module)
             for dll in [target, extra] {
-                XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", artifact: artifact,
-                                                                 targetDLL: dll), dll)
+                XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", targetDLL: dll), dll)
                 XCTAssertEqual(try Data(contentsOf: dll), artifactBytes)
             }
             XCTAssertNil(try manager.loadProfile("alyx").openCompositeRuntimeArchitecture)
@@ -50,8 +49,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
             let ini = dll.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
             let userBackup = existingPath.appendingPathExtension("basalt-original")
             let userMarker = existingPath.appendingPathExtension("basalt-managed")
-            XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", artifact: artifact,
-                                                             targetDLL: target), dll)
+            XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", targetDLL: target), dll)
             XCTAssertEqual(try manager.loadProfile("alyx").openCompositeRuntimeArchitecture, architecture)
             XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
             XCTAssertEqual(try Data(contentsOf: target), original)
@@ -104,13 +102,13 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         let bytes = makeOpenVRPE(architecture: .x64, exported: "VRControlPanel")
             + Data("OCOVR OpenComposite".utf8)
         try bytes.write(to: artifact)
-        XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target),
+        XCTAssertEqual(try manager.installOpenComposite(profileName: "alyx", targetDLL: target),
                        target)
         XCTAssertNil(try manager.loadProfile("alyx").openCompositeRuntimeArchitecture)
     }
 
     func testRuntimePathsStayInstalledUntilLastProfileIsDeleted() throws {
-        let (manager, prefix, target, artifact) = try makeFixture(.x64)
+        let (manager, prefix, target, _) = try makeFixture(.x64)
         let path = vrPath(prefix, user: "steamuser")
         try FileManager.default.createDirectory(at: path.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
@@ -121,8 +119,8 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         var otherProfile = try manager.loadProfile("alyx")
         otherProfile.name = "alyx-other"
         try manager.saveProfile(otherProfile)
-        _ = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
-        _ = try manager.installOpenComposite(profileName: "alyx-other", artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: "alyx-other", targetDLL: target)
 
         try manager.deleteProfile("alyx")
         XCTAssertThrowsError(try manager.loadProfile("alyx"))
@@ -134,7 +132,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         XCTAssertFalse(exists(prefix.appendingPathComponent("drive_c/OpenComposite/bin/vrclient_x64.dll")))
         XCTAssertFalse(exists(prefix.appendingPathComponent("drive_c/OpenComposite/bin/opencomposite.ini")))
         try manager.saveProfile(otherProfile)
-        _ = try manager.installOpenComposite(profileName: otherProfile.name, artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: otherProfile.name, targetDLL: target)
         XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: otherProfile.name))
     }
 
@@ -148,7 +146,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         let original = Data(#"{"runtime":["C:\SteamVR"]}"#.utf8)
         try original.write(to: path)
         let initialProfile = try manager.loadProfile("alyx")
-        let dll = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
+        let dll = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
         let ini = dll.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
         let marker = path.appendingPathExtension("basalt-managed")
         let managedINI = try Data(contentsOf: ini)
@@ -159,36 +157,39 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         for (file, ownedBytes) in [(dll, artifactBytes), (ini, managedINI), (marker, managedMarker)] {
             try Data("unmanaged".utf8).write(to: file)
             XCTAssertThrowsError(try manager.installOpenComposite(
-                profileName: "alyx", artifact: artifact, targetDLL: target))
+                profileName: "alyx", targetDLL: target))
             XCTAssertNil(try manager.loadProfile("alyx").openCompositeRuntimeArchitecture)
             try ownedBytes.write(to: file)
         }
-        _ = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
         XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
         try manager.deleteProfile("alyx")
         XCTAssertEqual(try Data(contentsOf: path), original)
     }
 
-    func testRuntimeRecoversCacheAndPreservesUserINI() throws {
+    func testRuntimeRepairWritesTheBundledBuildAndPreservesUserINI() throws {
         let (manager, _, target, artifact) = try makeFixture(.x64)
         try makeOpenVRPE(architecture: .x64, imported: "VRControlPanel")
             .write(to: target.deletingLastPathComponent().appendingPathComponent("vr.dll"))
-        let dll = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
+        let dll = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
         let ini = dll.deletingLastPathComponent().appendingPathComponent("opencomposite.ini")
         let custom = Data("supersampleRatio=0.8".utf8)
         try custom.write(to: ini)
-        let cache = manager.openCompositeCacheURL(for: .x64)
-        let artifactBytes = try Data(contentsOf: artifact)
-        try FileManager.default.removeItem(at: cache)
-        for damaged in [false, true] {
-            if damaged { try Data("invalid cache".utf8).write(to: cache) }
-            XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
-            XCTAssertTrue(try manager.repairOpenComposite(profileName: "alyx"))
-            XCTAssertEqual(try Data(contentsOf: cache), artifactBytes)
-            XCTAssertEqual(try Data(contentsOf: ini), custom)
-            XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
-        }
-        try FileManager.default.removeItem(at: cache)
+        let bundled = try Data(contentsOf: artifact)
+        let upstreamBuild = makeOpenVRPE(architecture: .x64, exported: "VR_InitInternal")
+            + Data("OCOVR OpenComposite upstream".utf8)
+        try upstreamBuild.write(to: dll)
+        XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
+        XCTAssertTrue(try manager.repairOpenComposite(profileName: "alyx"))
+        XCTAssertEqual(try Data(contentsOf: dll), bundled)
+        XCTAssertEqual(try Data(contentsOf: ini), custom)
+        XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
+
+        try FileManager.default.removeItem(at: artifact)
+        XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
+        XCTAssertEqual(try Data(contentsOf: dll), bundled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manager.paths.root
+            .appendingPathComponent("Downloads/OpenComposite").path))
         try (makeOpenVRPE(architecture: .x86) + Data("OCOVR OpenComposite".utf8)).write(to: dll)
         XCTAssertFalse(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
         XCTAssertThrowsError(try manager.repairOpenComposite(profileName: "alyx"))
@@ -196,8 +197,34 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: ini), custom)
     }
 
-    func testManagedPrefixAndCacheRootMayBeSymlinks() throws {
-        let (manager, prefix, target, artifact) = try makeFixture(.x64)
+    func testThirtyTwoBitGamesKeepTheirOpenCompositeAndCannotBeSetUp() throws {
+        let (manager, _, target, _) = try makeFixture(.x86)
+        let original = try Data(contentsOf: target)
+        XCTAssertThrowsError(try manager.installOpenComposite(profileName: "alyx", targetDLL: target)) {
+            XCTAssertTrue($0.localizedDescription.contains("64-bit games only"))
+        }
+        XCTAssertEqual(try Data(contentsOf: target), original)
+        XCTAssertFalse(exists(target.appendingPathExtension("basalt-original")))
+
+        let earlierSetup = makeOpenVRPE(architecture: .x86, exported: "VR_InitInternal")
+            + Data("OCOVR OpenComposite".utf8)
+        try original.write(to: target.appendingPathExtension("basalt-original"))
+        try earlierSetup.write(to: target)
+        XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
+        XCTAssertEqual(try Data(contentsOf: target), earlierSetup)
+
+        try original.write(to: target)
+        XCTAssertThrowsError(try manager.repairOpenComposite(profileName: "alyx")) {
+            XCTAssertTrue($0.localizedDescription.contains("64-bit games only"))
+        }
+        XCTAssertEqual(try Data(contentsOf: target), original)
+        XCTAssertFalse(exists(target.appendingPathExtension("basalt-original")))
+        XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
+        XCTAssertEqual(try Data(contentsOf: target), original)
+    }
+
+    func testManagedPrefixAndDataRootMayBeSymlinks() throws {
+        let (manager, prefix, target, _) = try makeFixture(.x64)
         try makeOpenVRPE(architecture: .x64, imported: "VRControlPanel")
             .write(to: target.deletingLastPathComponent().appendingPathComponent("vr.dll"))
         for folder in [prefix, manager.paths.root] {
@@ -205,17 +232,17 @@ final class OpenCompositeRuntimeTests: XCTestCase {
             try FileManager.default.moveItem(at: folder, to: moved)
             try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: moved)
         }
-        _ = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
         XCTAssertTrue(try manager.isOpenCompositeRuntimeInstalled(profileName: "alyx"))
         XCTAssertFalse(try manager.repairOpenComposite(profileName: "alyx"))
         try manager.uninstallOpenComposite(profileName: "alyx")
     }
 
     func testCLIProfileSavePreservesRuntimeArchitecture() throws {
-        let (manager, _, target, artifact) = try makeFixture(.x64)
+        let (manager, _, target, _) = try makeFixture(.x64)
         try makeOpenVRPE(architecture: .x64, imported: "VRControlPanel")
             .write(to: target.deletingLastPathComponent().appendingPathComponent("vr.dll"))
-        _ = try manager.installOpenComposite(profileName: "alyx", artifact: artifact, targetDLL: target)
+        _ = try manager.installOpenComposite(profileName: "alyx", targetDLL: target)
         let process = Process()
         process.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
             .appendingPathComponent("basaltctl")
@@ -231,7 +258,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
     }
 
     func testRuntimePreflightsSymlinksWithoutChangingGameOrUserFiles() throws {
-        let (manager, prefix, target, artifact) = try makeFixture(.x64)
+        let (manager, prefix, target, _) = try makeFixture(.x64)
         let original = try Data(contentsOf: target)
         try makeOpenVRPE(architecture: .x64, imported: "VRControlPanel")
             .write(to: target.deletingLastPathComponent().appendingPathComponent("vr.dll"))
@@ -239,8 +266,7 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
-        XCTAssertThrowsError(try manager.installOpenComposite(profileName: "alyx", artifact: artifact,
-                                                               targetDLL: target)) {
+        XCTAssertThrowsError(try manager.installOpenComposite(profileName: "alyx", targetDLL: target)) {
             XCTAssertTrue($0.localizedDescription.contains("symbolic links"))
         }
         XCTAssertEqual(try Data(contentsOf: target), original)
@@ -299,8 +325,10 @@ final class OpenCompositeRuntimeTests: XCTestCase {
         try manager.saveProfile(LaunchProfile(name: "alyx", bottleName: "Test", source: .direct,
             executable: #"C:\Games\Alyx\game\bin\win64\hlvr.exe"#, gameRoot: #"C:\Games\Alyx"#))
         try makeOpenVRPE(architecture: architecture, exported: "VRControlPanel").write(to: target)
-        let artifact = temporary.appendingPathComponent("openvr_api.dll")
-        let bytes = makeOpenVRPE(architecture: architecture, exported: "VR_InitInternal")
+        let artifact = manager.bundledOpenCompositeURL
+        try FileManager.default.createDirectory(at: artifact.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        let bytes = makeOpenVRPE(architecture: .x64, exported: "VR_InitInternal")
             + Data("OCOVR OpenComposite".utf8)
         try bytes.write(to: artifact)
         return (manager, prefix, target, artifact)

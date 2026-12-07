@@ -517,7 +517,7 @@ extension SetupTour {
             }
             return L10n.string(.learningGameOpenVR,
                                L10n.string(.libraryOpenVRSetup), L10n.string(.openVRTitle),
-                               L10n.string(.openVRDownloadEnable), L10n.string(.sheetDone))
+                               L10n.string(.sheetDone))
 
         case .launchMicrophone:
             return L10n.string(facts.gameAudioMac ? .learningMacAudioPermission : .learningMicrophone)

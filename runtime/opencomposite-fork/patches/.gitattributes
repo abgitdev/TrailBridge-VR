@@ -1,0 +1,2 @@
+# Patches keep the tab-indented context lines of the code they change.
+* -whitespace

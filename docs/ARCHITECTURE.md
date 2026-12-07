@@ -268,7 +268,8 @@ WhiskyWine, and GPTK providers, and stores direct/Steam/BSManager/itch launch pr
 path APFS-clones the pinned Wine 11.10 engine per bottle before installing the Basalt DXMT fork;
 shared Whisky/GPTK engines may back managed prefixes but are never patched. It stages the runtime
 DLL and manifest at `C:\basalt\runtime`, registers `ActiveRuntime` under the Khronos HKLM key, and
-verifies the exact bottle through the official loader. OpenComposite remains user-supplied:
+verifies the exact bottle through the official loader. OpenComposite comes with the app as a
+GPL-3.0 Windows DLL built from upstream plus `runtime/opencomposite-fork/patches`:
 installation is constrained to an `openvr_api.dll` inside the managed prefix, preserves the first
 game DLL backup, and writes the D3D11 configuration beside it. A disposable end-to-end bottle and
 all four launch-source profiles pass on Apple Silicon. See [BOTTLES.md](BOTTLES.md).
@@ -349,4 +350,5 @@ account, and a managed Beat Saber launch completes the live Quest acceptance pat
 - **Quest thermal state**: repeated high-resolution prototype sessions triggered Horizon OS thermal
   governance and MediaCodec buffer discards during testing. Performance comparisons must start from
   a cool headset; fixed user-selected settings and bounded queues do not replace foveated encoding.
-- **Licensing**: keep GPLv3 OpenComposite an external artifact; everything first-party MIT.
+- **Licensing**: OpenComposite (GPL-3.0-or-later) ships as a separate DLL that games load, with
+  its complete source published beside each release; everything first-party stays MIT.

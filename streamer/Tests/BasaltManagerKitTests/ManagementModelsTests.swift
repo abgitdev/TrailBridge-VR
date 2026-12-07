@@ -362,27 +362,6 @@ final class ManagementModelsTests: XCTestCase {
         XCTAssertEqual(Array(oneFilter.arguments.suffix(2)), ["--quest-sharpening", "normal"])
     }
 
-    func testOpenCompositeOfficialURLsAndArtifactMetadata() {
-        XCTAssertEqual(OpenCompositeDownload.officialURL(for: .x64).absoluteString,
-            "https://znix.xyz/OpenComposite/download.php?arch=x64&branch=openxr")
-        XCTAssertEqual(OpenCompositeDownload.officialURL(for: .x86).absoluteString,
-            "https://znix.xyz/OpenComposite/download.php?arch=x86&branch=openxr")
-        let artifact = OpenCompositeArtifact(file: URL(fileURLWithPath: "/fixture/openvr_api.dll"), data: Data("abc".utf8))
-        XCTAssertEqual(artifact.size, 3)
-        XCTAssertEqual(artifact.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    }
-
-    func testOpenCompositeIsPinnedToTheTestedBuilds() throws {
-        XCTAssertEqual(OpenCompositeDownload.testedSHA256[.x64],
-                       "827ad85f3606a4dc4a8f5561a8ca69e4c6c1b5d2b9cd3315a461b9270b08242c")
-        XCTAssertEqual(OpenCompositeDownload.testedSHA256[.x86],
-                       "096095dc592d606d7e085cc5780fac342d4a84174acb0d55a56f40b70e080a18")
-        XCTAssertFalse(OpenCompositeDownload.isTested(Data("abc".utf8), architecture: .x64))
-        let root = URL(fileURLWithPath: "/data", isDirectory: true)
-        XCTAssertEqual(OpenCompositeDownload.cacheFile(architecture: .x86, dataRoot: root).path,
-                       "/data/Downloads/OpenComposite/x86/openvr_api.dll")
-    }
-
     func testResolutionPresetsMatchTheStreamerParser() throws {
         for preset in ResolutionSelection.allCases {
             XCTAssertEqual(preset.perEyeResolution, try PerEyeResolution.parse(preset.rawValue))

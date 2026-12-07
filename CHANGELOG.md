@@ -11,6 +11,19 @@ All notable changes to TrailBridge VR are documented here.
 - FlatOut 4: Total Insanity VR and DIG VR now start at seated eye level.
 - Cave Crave VR now disables graphics jobs and HDR at launch to prevent a black picture.
 
+- OpenComposite comes with the app: TrailBridge VR's own Windows x64 build, made from upstream
+  OpenComposite with the patches in `runtime/opencomposite-fork`. It adds the OpenVR interface
+  versions current Steam games ask for, among them `IVRSystem_023` and `_026`,
+  `IVRCompositor_029`, `IVRInput_011` and `_012` and `IVROverlay_028` and `_029`. OpenVR Support
+  no longer downloads anything, and its Download and Choose File buttons are gone.
+- Play writes the included OpenComposite build wherever OpenVR support is set up, so an
+  OpenComposite DLL from the OpenComposite site or an earlier version is replaced at the next
+  Play. The old download folder `Downloads/OpenComposite` in the data folder is no longer used.
+- OpenVR Support is not available for 32-bit games: the included OpenComposite build is 64-bit
+  only. A 32-bit game set up by an earlier version keeps its OpenComposite DLL.
+- OpenComposite is GPL-3.0-or-later. Its license, the notices of the components built into it and
+  the complete source of the included build are published with the app.
+
 - Unity games configured to start through OpenXR, such as DIG VR, show as ready even when they
   ship an OpenVR DLL. OpenVR Support is still available from the game menu for manual use.
 

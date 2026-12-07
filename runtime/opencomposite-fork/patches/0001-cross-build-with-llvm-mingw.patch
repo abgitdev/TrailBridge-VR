@@ -1,0 +1,315 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 17fd03e4b49237389dfad3fbab960d944074b418..b47c149ecece196a701d5c769108d30ecd9f394e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -27,7 +27,10 @@ set(GENERATED_DIR ${CMAKE_BINARY_DIR}/generated)
+ 
+ # Platform-dependent flags
+ # Support Vulkan on Linux instead of DirectX
+-if (WIN32)
++option(OC_D3D11_ONLY "Build the Windows D3D11 compositor only" OFF)
++if (WIN32 AND OC_D3D11_ONLY)
++	set(GRAPHICS_API_SUPPORT_FLAGS -DSUPPORT_DX -DSUPPORT_DX11)
++elseif (WIN32)
+ 	set(GRAPHICS_API_SUPPORT_FLAGS -DSUPPORT_DX -DSUPPORT_DX11 -DSUPPORT_DX12 -DSUPPORT_VK -DSUPPORT_GL)
+ elseif (ANDROID)
+ 	set(GRAPHICS_API_SUPPORT_FLAGS -DSUPPORT_VK -DSUPPORT_GLES)
+@@ -45,6 +48,10 @@ if(FORCE_COLORED_OUTPUT)
+ 	endif()
+ endif()
+ 
++if (MINGW)
++	add_compile_definitions(WIN32 NOMINMAX)
++endif()
++
+ if (MSVC)
+ 	add_compile_definitions(_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING _CRT_SECURE_NO_WARNINGS)
+ 	add_compile_options(/W3
+@@ -86,7 +93,9 @@ target_include_directories(OpenVR INTERFACE OpenVRHeaders) # TODO make this priv
+ # === Vulkan ===
+ add_library(Vulkan INTERFACE)
+ 
+-if (WIN32)
++if (WIN32 AND OC_D3D11_ONLY)
++	# No Vulkan dependency for this configuration.
++elseif (WIN32)
+ 	# On Windows, use the bundled copy
+ 	target_include_directories(Vulkan INTERFACE libs/vulkan/Include) # TODO make this private and put the public headers elsewhere
+ 	if ("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
+@@ -115,11 +124,16 @@ else ()
+ endif ()
+ 
+ # === OpenXR ===
+-add_compile_definitions(XR_USE_GRAPHICS_API_OPENGL XR_USE_GRAPHICS_API_VULKAN)
++if (NOT OC_D3D11_ONLY)
++	add_compile_definitions(XR_USE_GRAPHICS_API_OPENGL XR_USE_GRAPHICS_API_VULKAN)
++endif()
+ # Platform-dependent flags
+ if (WIN32)
+ 	add_compile_definitions(XR_OS_WINDOWS XR_USE_PLATFORM_WIN32
+-		XR_USE_GRAPHICS_API_D3D11 XR_USE_GRAPHICS_API_D3D12)
++		XR_USE_GRAPHICS_API_D3D11)
++	if (NOT OC_D3D11_ONLY)
++		add_compile_definitions(XR_USE_GRAPHICS_API_D3D12)
++	endif()
+ else()
+ 	add_compile_definitions(XR_OS_LINUX XR_USE_PLATFORM_XLIB)
+ endif()
+@@ -352,6 +366,7 @@ add_library(OCCore STATIC
+ 	OpenOVR/Reimpl/CVRMailbox.cpp
+ 	OpenOVR/Reimpl/CVRControlPanel.cpp
+ 	OpenOVR/Reimpl/CVRHeadsetView.cpp
++	OpenOVR/Reimpl/CVRRuntimeInformation.cpp
+ 	${GENERATED_DIR}/stubs.gen.cpp
+ 
+ 	# Exclude from the PCH requirement
+@@ -392,6 +407,8 @@ add_library(OCCore STATIC
+ 	OpenOVR/Reimpl/BaseMailbox.h
+ 	OpenOVR/Reimpl/BaseControlPanel.h
+ 	OpenOVR/Reimpl/BaseHeadsetView.h
++	OpenOVR/Reimpl/BaseRuntimeInformation.h
++	OpenOVR/Reimpl/MsvcInterface.h
+ 	OpenOVR/Reimpl/Interfaces.h
+ 	${GENERATED_DIR}/static_bases.gen.h
+ 	OpenOVR/resources.h
+@@ -519,6 +536,11 @@ if (NOT WIN32)
+ else ()
+ 	# On Windows this isn't a problem since the linker knows how to figure this stuff out
+ 	target_link_libraries(OCOVR OCCore DrvOpenXR)
++	if (MINGW)
++		target_compile_definitions(OCCore PUBLIC OC_MSVC_VTABLES)
++		target_compile_definitions(DrvOpenXR PRIVATE OC_MSVC_VTABLES)
++		target_link_libraries(OCOVR d3d11 d3dcompiler dxgi dbghelp shlwapi)
++	endif()
+ endif ()
+ 
+ # If we're on Linux, compile everything as position-independent
+@@ -570,11 +592,13 @@ add_custom_command(
+ 	COMMENT "Splitting headers..."
+ 	)
+ 
++file(GLOB cvr-declarations CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/OpenOVR/Reimpl/CVR*.cpp)
++
+ # Command for running stub generator
+ add_custom_command(
+ 	OUTPUT ${GENERATED_DIR}/stubs.gen.cpp ${GENERATED_DIR}/static_bases.gen.h
+ 	COMMAND ${Python_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/stubs.py ${CMAKE_SOURCE_DIR}/OpenOVR/Reimpl ${CMAKE_SOURCE_DIR}/OpenVRHeaders ${GENERATED_DIR}
+-	DEPENDS ${CMAKE_SOURCE_DIR}/scripts/stubs.py ${stub-deps} ${GENERATED_DIR}/interfaces/vrtypes.h
++	DEPENDS ${CMAKE_SOURCE_DIR}/scripts/stubs.py ${CMAKE_SOURCE_DIR}/scripts/libparse.py ${stub-deps} ${cvr-declarations} ${GENERATED_DIR}/interfaces/vrtypes.h
+ 	COMMENT "Generating stubs..."
+ 	)
+ 
+diff --git a/DrvOpenXR/DrvOpenXR.cpp b/DrvOpenXR/DrvOpenXR.cpp
+index 8e3bd9c98f75ce5c5124c7546f5f4198f3f54ac7..b3d57d3de2560bddf1b0d27fa741446cd56bcfe1 100644
+--- a/DrvOpenXR/DrvOpenXR.cpp
++++ b/DrvOpenXR/DrvOpenXR.cpp
+@@ -1,3 +1,7 @@
++#ifdef _WIN32
++#include <shlwapi.h>
++#endif
++
+ //
+ // Created by ZNix on 25/10/2020.
+ //
+diff --git a/DrvOpenXR/XrBackend.cpp b/DrvOpenXR/XrBackend.cpp
+index 2395bf5f013aca2dd4b9edc4ff9c489442ac7032..a6d9127f4b91f85ba469a4beab27c2baaa727f1a 100644
+--- a/DrvOpenXR/XrBackend.cpp
++++ b/DrvOpenXR/XrBackend.cpp
+@@ -154,6 +154,7 @@ void XrBackend::GetDeviceToAbsoluteTrackingPose(
+ 	}
+ }
+ 
++#ifdef SUPPORT_VK
+ static void find_queue_family_and_queue_idx(VkDevice dev, VkPhysicalDevice pdev, VkQueue desired_queue, uint32_t& out_queueFamilyIndex, uint32_t& out_queueIndex)
+ {
+ 	uint32_t queue_family_count;
+@@ -180,6 +181,8 @@ static void find_queue_family_and_queue_idx(VkDevice dev, VkPhysicalDevice pdev,
+ 	           "This is really odd and really shouldn't ever happen");
+ }
+ 
++#endif
++
+ /* Submitting Frames */
+ void XrBackend::CheckOrInitCompositors(const vr::Texture_t* tex)
+ {
+@@ -248,6 +251,7 @@ void XrBackend::CheckOrInitCompositors(const vr::Texture_t* tex)
+ 			break;
+ 		}
+ 		case vr::TextureType_Vulkan: {
++#ifdef SUPPORT_VK
+ 			const vr::VRVulkanTextureData_t* vktex = (vr::VRVulkanTextureData_t*)tex->handle;
+ 
+ 			VkPhysicalDevice xr_desire;
+@@ -277,6 +281,9 @@ void XrBackend::CheckOrInitCompositors(const vr::Texture_t* tex)
+ 
+ 			graphicsBinding = std::make_unique<BindingWrapper<XrGraphicsBindingVulkanKHR>>(binding);
+ 			DrvOpenXR::SetupSession();
++#else
++			OOVR_ABORT("Vulkan support disabled");
++#endif
+ 			break;
+ 		}
+ 		case vr::TextureType_OpenGL: {
+diff --git a/OpenOVR/Compositor/compositor.h b/OpenOVR/Compositor/compositor.h
+index e83a16a983ebb984ab40c9ec8557784d147a13ad..da5fed05d758577bc870ae85c30ba8015acf06a9 100644
+--- a/OpenOVR/Compositor/compositor.h
++++ b/OpenOVR/Compositor/compositor.h
+@@ -2,8 +2,9 @@
+ 
+ #include "generated/interfaces/vrtypes.h"
+ #ifdef WIN32
+-// Windows template libraries
++#ifndef __MINGW32__
+ #include <atlbase.h>
++#endif
+ #include <wrl/client.h>
+ #endif
+ 
+diff --git a/OpenOVR/Compositor/dx11compositor.cpp b/OpenOVR/Compositor/dx11compositor.cpp
+index 2ed44d2eae92b0ac67a6ed1d1ba4613506ad6e24..5f3ab4819e2980a8ef2b2589612a0fe00cbe6214 100644
+--- a/OpenOVR/Compositor/dx11compositor.cpp
++++ b/OpenOVR/Compositor/dx11compositor.cpp
+@@ -350,7 +350,13 @@ void DX11Compositor::CopyToSwapchain(const vr::Texture_t* texture, const vr::VRT
+ 		context->RSGetState(&pRSState);
+ 		context->RSSetState(nullptr);
+ 
++#ifdef __MINGW32__
++		D3D11_TEXTURE2D_DESC srcDesc{};
++		src->GetDesc(&srcDesc);
++		D3D11_VIEWPORT viewport{ 0, 0, static_cast<float>(srcDesc.Width), static_cast<float>(srcDesc.Height), 0, 1 };
++#else
+ 		D3D11_VIEWPORT viewport = CD3D11_VIEWPORT(src, swapchain_rtvs[currentIndex]);
++#endif
+ 		context->RSSetViewports(1, &viewport);
+ 		D3D11_RECT rects[1];
+ 		rects[0].top = 0;
+diff --git a/OpenOVR/Misc/Keyboard/VRKeyboard.cpp b/OpenOVR/Misc/Keyboard/VRKeyboard.cpp
+index 6766ed408653150275f06e2b132ac0f103d36ce8..c91cba3c9651bb186795d0a974fcf2f2b29031a7 100644
+--- a/OpenOVR/Misc/Keyboard/VRKeyboard.cpp
++++ b/OpenOVR/Misc/Keyboard/VRKeyboard.cpp
+@@ -298,7 +298,7 @@ void VRKeyboard::Refresh()
+ 		{ pixels, sizeof(pix_t) * desc.Width, sizeof(pix_t) * desc.Width * desc.Height }
+ 	};
+ 
+-	CComPtr<ID3D11Texture2D> tex;
++	ComPtr<ID3D11Texture2D> tex;
+ 	HRESULT rres = dev->CreateTexture2D(&desc, init, &tex);
+ 	// HRESULT hrr = dev->GetDeviceRemovedReason();
+ 	OOVR_FAILED_DX_ABORT(rres);
+@@ -309,7 +309,7 @@ void VRKeyboard::Refresh()
+ 	int index;
+ 	OOVR_FAILED_OVR_ABORT(ovr_GetTextureSwapChainCurrentIndex(*ovr::session, chain, &index));
+ 
+-	CComPtr<ID3D11Texture2D> dst;
++	ComPtr<ID3D11Texture2D> dst;
+ 	OOVR_FAILED_OVR_ABORT(ovr_GetTextureSwapChainBufferDX(*ovr::session, chain, index, IID_PPV_ARGS(&dst)));
+ 
+ 	ctx->CopyResource(dst, tex);
+diff --git a/OpenOVR/Reimpl/BaseClientCore.cpp b/OpenOVR/Reimpl/BaseClientCore.cpp
+index 5f06605e7ae65a1287e82abb0e8bb71dce1bb849..67bb2f277be42e3e834f2f4c0451c86f279f9dad 100644
+--- a/OpenOVR/Reimpl/BaseClientCore.cpp
++++ b/OpenOVR/Reimpl/BaseClientCore.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include <codecvt>
+ #include <fstream>
++#include <filesystem>
+ #include <locale>
+ 
+ #include "json/json.h"
+@@ -18,7 +19,7 @@ using namespace vr;
+ static std::wstring_convert<std::codecvt_utf8<wchar_t>> CHAR_CONV;
+ 
+ #ifdef _WIN32
+-#define APISTR(str) (str)
++#define APISTR(str) (std::filesystem::path(str))
+ #else
+ #define APISTR(str) (CHAR_CONV.to_bytes(str))
+ #endif
+diff --git a/OpenOVR/logging.cpp b/OpenOVR/logging.cpp
+index 11b88c512bcb4c56b95e1a3dc9cd5a6d7c69209d..07f6399c6e237dcd45d3957cfdf12af9853c44eb 100644
+--- a/OpenOVR/logging.cpp
++++ b/OpenOVR/logging.cpp
+@@ -135,7 +135,13 @@ std::string GetEnv(const std::string& var)
+ #ifdef ANDROID
+ #include <android/log.h>
+ #else
+-static std::ofstream stream;
++// Constructed on first use: other translation units log from their static initialisers,
++// and the order of those across files is not defined.
++static std::ofstream& log_stream()
++{
++	static std::ofstream instance;
++	return instance;
++}
+ 
+ #ifdef __GLIBCXX__
+ #include <ext/stdio_filebuf.h>
+@@ -164,7 +170,7 @@ static FILE* cfile(std::ofstream& ofs)
+ 
+ static void init_stream()
+ {
+-	if (!stream.is_open()) {
++	if (!log_stream().is_open()) {
+ 		string outputFilePath = "opencomposite.log";
+ 
+ 		// Try and write to standard location
+@@ -188,9 +194,9 @@ static void init_stream()
+ 			outputFilePath = outputFolder + "/" + outputFilePath;
+ #endif
+ 
+-		stream.open(outputFilePath.c_str());
++		log_stream().open(outputFilePath.c_str());
+ #ifdef __GLIBCXX__
+-		stream_fd.store(fileno(cfile(stream)), std::memory_order::seq_cst);
++		stream_fd.store(fileno(cfile(log_stream())), std::memory_order::seq_cst);
+ #endif
+ 	}
+ }
+@@ -253,7 +259,7 @@ void oovr_log_raw(const char* file, long line, const char* func, const char* msg
+ 	__android_log_print(ANDROID_LOG_INFO, "OpenComposite", "%s:%d \t %s", func, line, msg);
+ #else
+ 	init_stream();
+-	stream << "[" << format_time() << "] " << func << ":" << line << "\t- " << (msg ? msg : "NULL") << std::endl;
++	log_stream() << "[" << format_time() << "] " << func << ":" << line << "\t- " << (msg ? msg : "NULL") << std::endl;
+ 
+ 	// Write it to stdout
+ 	// TODO on Windows, write it into the debug log
+@@ -305,7 +311,7 @@ OC_NORETURN void oovr_abort_raw_va(const char* file, long line, const char* func
+ #ifdef ANDROID
+ 	__android_log_print(ANDROID_LOG_ERROR, "OpenComposite", "ERROR: %s:%d \t %s", func, line, buff);
+ #else
+-	stream << std::flush;
++	log_stream() << std::flush;
+ #endif
+ 
+ 	OOVR_MESSAGE(buff, title);
+diff --git a/OpenOVR/logging.h b/OpenOVR/logging.h
+index bf95c4af702272b671d7aba7a4cdcdfc42bdc8eb..98c8efbba003ff8c7b5221906a484dbfa6200be7 100644
+--- a/OpenOVR/logging.h
++++ b/OpenOVR/logging.h
+@@ -36,7 +36,7 @@ std::string GetEnv(const std::string& var);
+ 	} while (0)
+ #define OOVR_ABORTF(msg, ...)                                                        \
+ 	do {                                                                             \
+-		oovr_abort_raw(__FILE__, __LINE__, __FUNCTION__, msg, nullptr, __VA_ARGS__); \
++		oovr_abort_raw(__FILE__, __LINE__, __FUNCTION__, msg, nullptr __VA_OPT__(,) __VA_ARGS__); \
+ 	} while (0)
+ 
+ /**
+diff --git a/scripts/cmake/llvm-mingw.cmake b/scripts/cmake/llvm-mingw.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..7fb81a9276fd0a5466573991239768d079ec3dc7
+--- /dev/null
++++ b/scripts/cmake/llvm-mingw.cmake
+@@ -0,0 +1,10 @@
++set(CMAKE_SYSTEM_NAME Windows)
++set(CMAKE_SYSTEM_PROCESSOR x86_64)
++if(NOT DEFINED LLVM_MINGW_BIN)
++	message(FATAL_ERROR "Set LLVM_MINGW_BIN to the llvm-mingw bin directory")
++endif()
++list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES LLVM_MINGW_BIN)
++set(CMAKE_C_COMPILER "${LLVM_MINGW_BIN}/x86_64-w64-mingw32-clang")
++set(CMAKE_CXX_COMPILER "${LLVM_MINGW_BIN}/x86_64-w64-mingw32-clang++")
++set(CMAKE_RC_COMPILER "${LLVM_MINGW_BIN}/x86_64-w64-mingw32-windres")
++set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static")

@@ -73,12 +73,13 @@ private struct BasaltCLI {
         --source direct|steam|bsmanager|itch --exe PATH [--cwd PATH] \
         [--arg VALUE ...] [--env KEY=VALUE ...] [--game-root PATH] [--title TEXT]
       basaltctl [--root PATH] [--repo PATH] opencomposite install PROFILE \
-        --artifact /path/openvr_api.dll --target /managed/prefix/.../openvr_api.dll
+        --target /managed/prefix/.../openvr_api.dll
       basaltctl [--root PATH] [--repo PATH] run PROFILE --control-file PATH [-- ARG ...]
 
     `bottle prepare` installs the Basalt DXMT fork and OpenXR runtime into an
-    existing managed pinned-engine bottle. OpenComposite is deliberately supplied
-    by the user and remains a separate GPLv3 artifact.
+    existing managed pinned-engine bottle. `opencomposite install` sets up the
+    OpenComposite build that comes with TrailBridge VR (GPL-3.0, Windows x64,
+    built by runtime/scripts/build-opencomposite-fork.zsh) for the game DLL.
 
     `bottle add-folder` copies a Windows game folder from any disk into
     C:\\Games\\<folder> of a managed bottle, named after the source folder unless
@@ -326,15 +327,12 @@ private struct BasaltCLI {
             throw BottleToolError("Unknown OpenComposite operation '\(operation)'")
         }
         let profile = try cursor.require("profile name")
-        guard let artifact = try cursor.value(after: "--artifact"),
-              let target = try cursor.value(after: "--target") else {
-            throw BottleToolError(
-                "opencomposite install requires --artifact and --target")
+        guard let target = try cursor.value(after: "--target") else {
+            throw BottleToolError("opencomposite install requires --target")
         }
         try rejectRemainder(cursor)
         let installed = try manager.installOpenComposite(
-            profileName: profile, artifact: URL(fileURLWithPath: artifact),
-            targetDLL: URL(fileURLWithPath: target))
+            profileName: profile, targetDLL: URL(fileURLWithPath: target))
         print("Installed OpenComposite at \(installed.path)")
     }
 

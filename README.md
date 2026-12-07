@@ -55,8 +55,8 @@ on [BasaltVR](https://github.com/frenchbaguetteman/BasaltVR).
   restarts it.
 - **Add Game from Folder**: copies a Windows game from a folder on any disk into its own
   environment and leaves the folder unchanged.
-- **OpenVR and OpenXR games**: OpenVR games run through OpenComposite, which the app downloads on
-  request; OpenXR games run directly.
+- **OpenVR and OpenXR games**: OpenVR games run through OpenComposite, which comes with the app
+  in TrailBridge VR's own build; OpenXR games run directly.
 - **Picture quality**: presets from Performance to Maximum with a recommendation for your Mac,
   HEVC or H.264, per-eye sizes up to 3072 × 3280, and 72, 90 or 120 Hz.
 - **USB or Wi‑Fi**: reconnect the headset without restarting the game; over Wi‑Fi the bitrate
@@ -218,14 +218,18 @@ them before you share it.
 - [DXMT](https://github.com/3Shain/dxmt) by Feifan He: Direct3D 11 on Metal.
 - [Wine](https://www.winehq.org) and the [macOS Wine builds by Gcenx](https://github.com/Gcenx/macOS_Wine_builds).
 - [ALVR](https://github.com/alvr-org/ALVR): the headset client and its streaming protocol.
-- [OpenComposite](https://znix.xyz/OpenComposite/): OpenVR games on OpenXR.
+- [OpenComposite](https://gitlab.com/znixian/OpenOVR) by ZNix and its contributors: OpenVR games
+  on OpenXR. The app includes a build of it with the patches in
+  [runtime/opencomposite-fork](runtime/opencomposite-fork); it stays under the GPL-3.0.
 - [Khronos OpenXR SDK](https://github.com/KhronosGroup/OpenXR-SDK) and
   [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw).
 
 ## License
 
 TrailBridge VR is released under the [MIT License](LICENSE), like BasaltVR, whose copyright
-notice the license keeps. Components that the app contains or downloads keep their own licenses:
+notice the license keeps. The OpenComposite build in the app, `openvr_api.dll`, and its patches
+are GPL-3.0-or-later; its source is published with each release. Components that the app contains
+or downloads keep their own licenses:
 see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSES](LICENSES). TrailBridge VR
 does not include, download or unlock games, and it never asks for store credentials. It is an
 independent project, not affiliated with or endorsed by the BasaltVR authors, Apple, Meta, Valve
