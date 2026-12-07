@@ -4,6 +4,8 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- The Library shows each Steam installation and its launch profile on one card and counts it once.
+
 - SUPERHOT VR, Gun Club VR, Cave Crave VR and FlatOut 4: Total Insanity VR now launch with
   the rendering support needed to draw both eyes.
 - FlatOut 4: Total Insanity VR and DIG VR now start at seated eye level.

@@ -84,6 +84,19 @@ final class ManagementModelsTests: XCTestCase {
         XCTAssertEqual(games[0].profileName, profile.name)
     }
 
+    func testSteamProfilesSharingALauncherRemainDistinct() throws {
+        let bottle = makeBottle(name: "main", prefix: try temporaryDirectory())
+        let profiles = ["100", "200"].map { appID in
+            LaunchProfile(name: "game-\(appID)", bottleName: bottle.name, source: .steam,
+                          executable: #"C:\Steam\steam.exe"#, arguments: ["-applaunch", appID])
+        }
+
+        let games = GameDetector().detect(bottles: [bottle], profiles: profiles)
+
+        XCTAssertEqual(Set(games.compactMap(\.profileName)), Set(profiles.map(\.name)))
+        XCTAssertEqual(Set(games.map(\.id)).count, 2)
+    }
+
     func testTwoBottlesWithOneNameDoNotStopDetection() throws {
         let temporary = try temporaryDirectory()
         let first = makeBottle(

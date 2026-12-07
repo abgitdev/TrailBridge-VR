@@ -185,7 +185,10 @@ private extension ProcessInfo {
 }
 
 public struct DetectedGame: Identifiable, Equatable, Sendable {
-    public var id: String { bottleName + "|" + executable }
+    public var id: String {
+        if source == .steam, let profileName { return "steam-profile|" + profileName }
+        return bottleName + "|" + executable
+    }
     public let title: String
     public let bottleName: String
     public let source: LaunchSource
@@ -492,7 +495,9 @@ public struct GameDetector: @unchecked Sendable {
                 title: title, bottleName: bottle.name, source: profile.source,
                 executable: profile.executable, hostExecutable: host,
                 profileName: profile.name)
-            games[game.id.lowercased()] = game
+            let key = profile.source == .steam && profile.arguments.contains("-applaunch")
+                ? game.id : game.bottleName + "|" + game.executable
+            games[key.lowercased()] = game
         }
 
         for bottle in bottles {

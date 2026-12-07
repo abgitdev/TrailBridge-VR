@@ -5,33 +5,19 @@ import BasaltCore
 import BasaltManagerKit
 
 extension BasaltAppModel {
-    /// Detected games and profiles that are not already shown as a
-    /// BSManager instance.
-    var directLibraryGames: [DetectedGame] {
-        let instanceExecutables = Set(bsManagerInstances.map(\.executable.standardizedFileURL))
-        return games.filter { game in
-            guard game.source == .bsmanager, let executable = game.hostExecutable else {
-                return true
-            }
-            return !instanceExecutables.contains(executable.standardizedFileURL)
-        }
+    var libraryGames: LibraryGames {
+        LibraryGames(steamGames: steamGames, detectedGames: games,
+                     profiles: profiles, instances: bsManagerInstances)
     }
 
-    /// The Steam game a launch profile starts, so the profile's card can
-    /// show that game's name and artwork instead of its executable's.
     func steamGame(forProfileNamed name: String) -> SteamGame? {
-        steamGames.first { profile(for: $0)?.name == name }
+        libraryGames.steam.first { $0.profiles.contains { $0.name == name } }?.game
     }
 
-    var libraryItemCount: Int {
-        steamGames.filter { !$0.isTool }.count + bsManagerInstances.count
-            + directLibraryGames.count
-    }
+    var libraryItemCount: Int { libraryGames.count }
 
-    /// The Steam games the Library lists under its two filters, before the
-    /// page's own search field.
     var steamGamesByLibraryFilters: [SteamGame] {
-        steamGames.filter { (libraryShowTools || !$0.isTool) && (!libraryVROnly || $0.isKnownVRGame) }
+        libraryGames.visibleSteam(showTools: libraryShowTools, vrOnly: libraryVROnly).map(\.game)
     }
 
     /// The Library has nothing to list, so it shows its two "Add…" buttons
@@ -39,7 +25,7 @@ extension BasaltAppModel {
     /// points at those buttons. The search field is the page's own: with
     /// text in it an empty Library says "no results" instead.
     var libraryShowsAddButtons: Bool {
-        steamGamesByLibraryFilters.isEmpty && bsManagerInstances.isEmpty && directLibraryGames.isEmpty
+        steamGamesByLibraryFilters.isEmpty && bsManagerInstances.isEmpty && libraryGames.standalone.isEmpty
             && bsManagerInstallations.isEmpty
             // Games the "VR only" filter hides get their own empty state.
             && !(libraryVROnly && steamGames.contains { (libraryShowTools || !$0.isTool) && !$0.isKnownVRGame })
@@ -92,12 +78,11 @@ struct LibraryView: View {
         items.filter(isPlayable) + items.filter { !isPlayable($0) }
     }
 
-    private var steamGames: [SteamGame] {
-        playableFirst(model.steamGames.filter {
-            (showTools || !$0.isTool)
-                && (!vrOnly || $0.isKnownVRGame)
-                && matches($0.name, $0.bottleName)
-        }) { model.profile(for: $0) != nil }
+    private var steamGames: [LibraryGames.SteamCard] {
+        playableFirst(model.libraryGames.visibleSteam(showTools: showTools, vrOnly: vrOnly).filter { card in
+            matches(card.game.name, card.game.bottleName)
+                || card.profiles.contains { matches($0.title ?? "", $0.name, $0.executable) }
+        }) { !$0.profiles.isEmpty }
     }
 
     private var bsManagerInstances: [BSManagerInstance] {
@@ -107,7 +92,7 @@ struct LibraryView: View {
     }
 
     private var directGames: [DetectedGame] {
-        playableFirst(model.directLibraryGames.filter {
+        playableFirst(model.libraryGames.standalone.filter {
             matches($0.title, $0.bottleName)
         }) { $0.profileName != nil }
     }
@@ -115,8 +100,10 @@ struct LibraryView: View {
     /// Steam games matching the search that only the persisted VR filter hides.
     private var hiddenByVROnly: Int {
         guard vrOnly else { return 0 }
-        return model.steamGames.filter {
-            (showTools || !$0.isTool) && !$0.isKnownVRGame && matches($0.name, $0.bottleName)
+        return model.libraryGames.steam.filter { card in
+            let game = card.game
+            return card.profiles.isEmpty && (showTools || !game.isTool) && !game.isKnownVRGame
+                && matches(game.name, game.bottleName)
         }.count
     }
 
@@ -133,10 +120,8 @@ struct LibraryView: View {
         let direct = directGames
         let isEmpty = steam.isEmpty && bsManager.isEmpty && direct.isEmpty
         let hidden = hiddenByVROnly
-        // A Steam game with a profile is listed twice; one of its cards
-        // carries the marks a learning step points at.
         let cards: [LearningLibraryMarks.Card] =
-            steam.map { .init(id: "steam:\($0.id)", profile: model.profile(for: $0)?.name) }
+            steam.map { .init(id: "steam:\($0.id)", profile: $0.profiles.first?.name) }
             + bsManager.map { .init(id: "bs:\($0.id)", profile: model.profile(for: $0)?.name) }
             + direct.map { .init(id: "direct:\($0.id)", profile: $0.profileName) }
         let marked = LearningLibraryMarks.markedCards(cards)
@@ -173,9 +158,9 @@ struct LibraryView: View {
                     } else {
                         if !steam.isEmpty {
                             section(L(.librarySteamGames), count: steam.count) {
-                                ForEach(steam) { game in
-                                    SteamGameTile(game: game, model: model,
-                                                  marked: marked.contains("steam:\(game.id)")) { sheet = $0 }
+                                ForEach(steam) { card in
+                                    SteamGameTile(card: card, model: model,
+                                                  marked: marked.contains("steam:\(card.id)")) { sheet = $0 }
                                 }
                             }
                         } else if hidden > 0 {
@@ -488,21 +473,28 @@ private struct BSManagerHint: View {
 // MARK: - Tiles
 
 private struct SteamGameTile: View {
-    let game: SteamGame
+    let card: LibraryGames.SteamCard
+    @State private var selectedProfileName: String?
     @ObservedObject var model: BasaltAppModel
     /// This card carries its profile's marks for a learning step.
     let marked: Bool
     let present: (LibrarySheet) -> Void
 
+    private var game: SteamGame { card.game }
+
     var body: some View {
-        let profile = model.profile(for: game)
+        let profile = card.profiles.first { $0.name == selectedProfileName } ?? card.profiles.first
+        let detected = model.games.first { $0.profileName == profile?.name && profile != nil }
         GameTile(
             title: game.name,
             subtitle: metadata,
             titleHelp: L(.libraryBottleName, game.bottleName),
+            metaHelp: detected?.executable,
             artwork: game.artwork.map(GameArtwork.image)
+                ?? detected?.hostExecutable.map { .executableIcon($0, caption: nil) }
                 ?? .generated(glyph: .library, caption: nil),
             chips: chips,
+            extraChips: verificationChips(for: profile),
             profileName: profile?.name,
             marked: marked,
             model: model,
@@ -532,7 +524,21 @@ private struct SteamGameTile: View {
         } menu: {
             if let profile {
                 ProfileMenuItems(profile: profile, present: present)
+                if card.profiles.count > 1 {
+                    Divider()
+                    ForEach(card.profiles, id: \.name) { alternative in
+                        if alternative.name != profile.name {
+                            Button(alternative.name) { selectedProfileName = alternative.name }
+                                .disabled(model.sessionState.isActive)
+                        }
+                    }
+                }
                 Divider()
+            }
+            if let executable = detected?.hostExecutable {
+                Button(L(.libraryShowInFinder)) {
+                    NSWorkspace.shared.activateFileViewerSelecting([executable])
+                }
             }
             Button(L(.libraryShowGameFiles)) {
                 NSWorkspace.shared.activateFileViewerSelecting([game.installDirectory])
@@ -618,12 +624,11 @@ private struct DetectedGameTile: View {
         let profile = game.profileName.flatMap { name in
             model.profiles.first { $0.name == name }
         }
-        let steamGame = game.profileName.flatMap(model.steamGame(forProfileNamed:))
         GameTile(
-            title: steamGame?.name ?? game.title,
+            title: game.title,
             subtitle: L(.libraryBottleName, game.bottleName),
             metaHelp: game.executable,
-            artwork: artwork(steamGame: steamGame),
+            artwork: artwork,
             chips: [sourceName],
             extraChips: verificationChips(for: profile),
             profileName: game.profileName,
@@ -651,10 +656,7 @@ private struct DetectedGameTile: View {
         }
     }
 
-    /// A Steam game's profile shows the game's Steam artwork, like its Steam
-    /// card; other games show the icon inside their executable.
-    private func artwork(steamGame: SteamGame?) -> GameArtwork {
-        if let art = steamGame?.artwork { return .image(art) }
+    private var artwork: GameArtwork {
         if let executable = game.hostExecutable { return .executableIcon(executable, caption: nil) }
         return .generated(glyph: .library, caption: nil)
     }
@@ -668,12 +670,11 @@ private struct DetectedGameTile: View {
         }
     }
 
-    /// "Not verified" for a profile whose game no headset test covered; the
-    /// tiles of the verified Steam games stay as they were.
-    private func verificationChips(for profile: LaunchProfile?) -> [(text: String, kind: Chip.Kind)] {
-        guard let profile, !SteamCatalogGame.isVerified(profile: profile) else { return [] }
-        return [(L(.wizardUnverified), .unverified)]
-    }
+}
+
+private func verificationChips(for profile: LaunchProfile?) -> [(text: String, kind: Chip.Kind)] {
+    guard let profile, !SteamCatalogGame.isVerified(profile: profile) else { return [] }
+    return [(L(.wizardUnverified), .unverified)]
 }
 
 private struct ProfileMenuItems: View {
@@ -702,8 +703,7 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
     var extraChips: [(text: String, kind: Chip.Kind)] = []
     /// The launch profile backing this tile, when it is ready to play.
     let profileName: String?
-    /// A learning step can point at this card and its status label. False
-    /// on the second card of a game that is listed twice.
+    /// A learning step can point at this card and its status label.
     var marked = false
     @ObservedObject var model: BasaltAppModel
     let presentOpenVR: () -> Void

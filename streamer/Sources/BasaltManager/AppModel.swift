@@ -828,13 +828,7 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func profile(for game: SteamGame) -> LaunchProfile? {
-        guard game.bottleOrigin == .managed else { return nil }
-        return profiles.first {
-            $0.bottleName == game.bottleName && $0.source == .steam
-                && ($0.arguments.contains(game.appID)
-                    || $0.environment["SteamAppId"] == game.appID
-                    || $0.environment["SteamGameId"] == game.appID)
-        }
+        libraryGames.steam.first { $0.id == game.id }?.profiles.first
     }
 
     func updateProfile(_ profile: LaunchProfile) async {
