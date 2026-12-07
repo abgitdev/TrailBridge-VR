@@ -4,6 +4,11 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- SUPERHOT VR, Gun Club VR, Cave Crave VR and FlatOut 4: Total Insanity VR now launch with
+  the rendering support needed to draw both eyes.
+- FlatOut 4: Total Insanity VR and DIG VR now start at seated eye level.
+- Cave Crave VR now disables graphics jobs and HDR at launch to prevent a black picture.
+
 - Unity games configured to start through OpenXR, such as DIG VR, show as ready even when they
   ship an OpenVR DLL. OpenVR Support is still available from the game menu for manual use.
 

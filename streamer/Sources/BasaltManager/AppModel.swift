@@ -1375,6 +1375,8 @@ final class BasaltAppModel: ObservableObject {
             L10n.string(.modelGameFixSinglePass, fix.gameName)
         case .gorn2SeparateEyePasses, .thrillOfTheFightSeparateEyePasses:
             L10n.string(.modelGameFixSeparateEyePasses, fix.gameName)
+        case .caveCraveBootConfig:
+            L10n.string(.modelGameFixCaveCraveBootConfig, fix.gameName)
         }
     }
 
@@ -1629,22 +1631,22 @@ final class BasaltAppModel: ObservableObject {
                     appendLog(L10n.string(openVRProfile.openCompositeRuntimeArchitecture != nil
                         ? .modelOpenVRRuntimeInstalled : .modelOpenVRReinstalled))
                 }
-                // A game update can also undo a per-game fix; reapply it here.
-                // A fix that fails is reported, and the game still starts.
-                let fixes = await Task.detached {
-                    Result { try manager.applyGameCompatibilityFixes(profileName: profileName) }
-                }.value
-                try ensureCurrent()
-                switch fixes {
-                case .success(let applied):
-                    for fix in applied { appendLog(Self.logLine(for: fix)) }
-                case .failure(let error):
-                    appendLog(L10n.string(.modelGameFixFailed, error.localizedDescription))
-                }
                 openVRBadges[profileName] = try await Task.detached {
                     try OpenVRBadgeState.inspect(profileName: profileName, manager: manager)
                 }.value
                 try ensureCurrent()
+            }
+            // A game update can also undo a per-game fix; reapply it here.
+            // A fix that fails is reported, and the game still starts.
+            let fixes = await Task.detached {
+                Result { try manager.applyGameCompatibilityFixes(profileName: profileName) }
+            }.value
+            try ensureCurrent()
+            switch fixes {
+            case .success(let applied):
+                for fix in applied { appendLog(Self.logLine(for: fix)) }
+            case .failure(let error):
+                appendLog(L10n.string(.modelGameFixFailed, error.localizedDescription))
             }
 
             // The streamer can exit while this launch waits for Steam or

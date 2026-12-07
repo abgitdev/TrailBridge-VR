@@ -48,6 +48,7 @@ final class StringsES: LocalizationTable {
         .modelOpenVRRuntimeInstalled: "Se instaló OpenComposite como entorno de ejecución de OpenVR porque el juego llama a funciones de Valve que OpenComposite no puede proporcionar al sustituir openvr_api.dll.\n",
         .modelAlyxLaunchArguments: "Se añadieron argumentos de inicio para Half-Life: Alyx: %1$@\n",
         .modelGameFixSeparateEyePasses: "%1$@: ahora cada ojo se dibuja en su propia pasada para que el ojo derecho no quede negro (OpenVRSettings.asset; el original se guarda al lado)\n",
+        .modelGameFixCaveCraveBootConfig: "%1$@: se han desactivado las tareas gráficas, las tareas gráficas nativas y el HDR en boot.config (el original se guarda al lado)\n",
         .modelGameFixSinglePass: "%1$@: ambos ojos vuelven a dibujarse en una sola pasada, como en el juego original (OpenVRSettings.asset; el archivo anterior se guarda al lado)\n",
         .modelGameFixFailed: "No se pudo aplicar una corrección del juego: %1$@\n",
         .modelHostArialInstalled: "Se copió la fuente Arial del Mac al entorno para que los juegos de Unity muestren su texto (%1$@)\n",

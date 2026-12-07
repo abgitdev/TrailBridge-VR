@@ -72,6 +72,114 @@ final class GameCompatibilityFixTests: XCTestCase {
         XCTAssertNil(try manager.profileLaunchCommand("gorn", controlFile: control).environment[variable])
     }
 
+    func testGameLaunchEnvironmentByExecutable() {
+        let arrayIndex = "DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER"
+        let eyeLevel = "BASALT_OPENXR_LOCAL_AT_EYE_LEVEL"
+        let cases = [
+            ("SUPERHOT_VR.exe", [arrayIndex: "1"]),
+            ("Gun Club VR.exe", [arrayIndex: "1"]),
+            ("Cave Crave VR.exe", [arrayIndex: "1"]),
+            ("Flatout.exe", [arrayIndex: "1", eyeLevel: "1"]),
+            ("DIG VR.exe", [eyeLevel: "1"]),
+        ]
+        for (executable, environment) in cases {
+            XCTAssertEqual(GameCompatibilityFix.launchEnvironment(
+                forWindowsExecutable: "C:/Games/" + executable.uppercased()), environment)
+        }
+    }
+
+    func testFlatOutProfileOverridesBothDefaults() throws {
+        let steam = try SteamPrefix(test: self)
+        let manager = try steam.manager(bottleName: "Steam")
+        let control = steam.root.appendingPathComponent("control")
+        try Data("123 token".utf8).write(to: control)
+        let overrides = [
+            "DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER": "0",
+            "BASALT_OPENXR_LOCAL_AT_EYE_LEVEL": "0",
+        ]
+        try manager.saveProfile(LaunchProfile(
+            name: "flatout", bottleName: "Steam", source: .direct,
+            executable: #"C:\Games\FlatOut\Flatout.exe"#, environment: overrides))
+
+        let command = try manager.profileLaunchCommand("flatout", controlFile: control)
+        for (key, value) in overrides {
+            XCTAssertEqual(command.environment[key], value)
+        }
+    }
+
+    func testCaveCraveRewritesBootConfigAndKeepsTheOriginal() throws {
+        let off = "gfx-enable-gfx-jobs=0\r\ngfx-enable-native-gfx-jobs=0\r\nhdr-display-enabled=0"
+        let original = "# Unity\r\n" + off.replacingOccurrences(of: "=0", with: "=1") + "\r\nother=1"
+        let (root, settings) = try caveCraveFolder(bootConfig: original)
+        let executable = root.appendingPathComponent("CAVE CRAVE VR.EXE")
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root, executable: executable),
+                       [.caveCraveBootConfig])
+        XCTAssertEqual(try String(contentsOf: settings, encoding: .utf8), "# Unity\r\n" + off + "\r\nother=1")
+        let backup = settings.appendingPathExtension("basalt-original")
+        XCTAssertEqual(try String(contentsOf: backup, encoding: .utf8), original)
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [])
+        XCTAssertEqual(try String(contentsOf: backup, encoding: .utf8), original)
+    }
+
+    func testCaveCraveAlreadyOffStaysUntouched() throws {
+        let original = "gfx-enable-gfx-jobs=0\ngfx-enable-native-gfx-jobs=0\nhdr-display-enabled=0\n"
+        let (root, settings) = try caveCraveFolder(bootConfig: original)
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [])
+        XCTAssertEqual(try String(contentsOf: settings, encoding: .utf8), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: settings.appendingPathExtension("basalt-original").path))
+    }
+
+    func testCaveCraveAddsMissingKeys() throws {
+        let (root, settings) = try caveCraveFolder(bootConfig: "other=1\r\ngfx-enable-gfx-jobs=1")
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [.caveCraveBootConfig])
+        XCTAssertEqual(try String(contentsOf: settings, encoding: .utf8),
+                       "other=1\r\ngfx-enable-gfx-jobs=0\r\ngfx-enable-native-gfx-jobs=0\r\nhdr-display-enabled=0\r\n")
+    }
+
+    func testCaveCraveDoesNotCreateMissingBootConfig() throws {
+        let (root, settings) = try caveCraveFolder(bootConfig: nil)
+
+        XCTAssertEqual(try GameCompatibilityFix.apply(inGameRoot: root), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: settings.path))
+    }
+
+    func testCaveCraveRefusesLinkedBootConfig() throws {
+        let (root, settings) = try caveCraveFolder(bootConfig: nil)
+        let outside = try temporaryDirectory().appendingPathComponent("boot.config")
+        try Data("gfx-enable-gfx-jobs=1".utf8).write(to: outside)
+        try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: outside)
+
+        XCTAssertThrowsError(try GameCompatibilityFix.apply(inGameRoot: root))
+        XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "gfx-enable-gfx-jobs=1")
+    }
+
+    func testCaveCraveProfileWithoutGameRootUsesItsExecutableFolder() throws {
+        let steam = try SteamPrefix(test: self)
+        let manager = try steam.manager(bottleName: "Steam")
+        let bottle = try manager.loadBottle("Steam")
+        let gameRoot = URL(fileURLWithPath: bottle.prefixPath).appendingPathComponent("drive_c/Games/Cave Crave VR")
+        let (_, settings) = try caveCraveFolder(bootConfig: "gfx-enable-gfx-jobs=1", root: gameRoot)
+        try manager.saveProfile(LaunchProfile(
+            name: "cave-crave", bottleName: "Steam", source: .direct,
+            executable: #"C:\Games\Cave Crave VR\CAVE CRAVE VR.EXE"#))
+
+        XCTAssertEqual(try manager.applyGameCompatibilityFixes(profileName: "cave-crave"), [.caveCraveBootConfig])
+        XCTAssertTrue(try String(contentsOf: settings, encoding: .utf8).hasPrefix("gfx-enable-gfx-jobs=0"))
+    }
+
+    private func caveCraveFolder(bootConfig: String?, root gameRoot: URL? = nil) throws -> (URL, URL) {
+        let root = try gameRoot ?? temporaryDirectory()
+        let settings = root.appendingPathComponent("Cave Crave VR_Data/boot.config")
+        try FileManager.default.createDirectory(
+            at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("MZ".utf8).write(to: root.appendingPathComponent("CAVE CRAVE VR.EXE"))
+        if let bootConfig { try Data(bootConfig.utf8).write(to: settings) }
+        return (root, settings)
+    }
+
     func testAGameUpdateThatRestoresTheFileIsFixedAgain() throws {
         let root = try temporaryDirectory()
         try writeUnityGame("GORN2", into: root, settings: gorn2Shipped)

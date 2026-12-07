@@ -1454,7 +1454,7 @@ public final class BottleManager: @unchecked Sendable {
     /// The program a launch of this profile starts, as far as it can be told
     /// before the launch: the profile's executable, or for a `steam.exe
     /// -applaunch` profile the game's own executable as the launch resolves it.
-    private func launchedExecutable(profileName: String, gameRoot: URL) -> URL? {
+    private func launchedExecutable(profileName: String, gameRoot: URL?) -> URL? {
         guard let profile = try? loadProfile(profileName),
               let bottle = try? loadBottle(profile.bottleName) else { return nil }
         if profile.source == .steam,
@@ -1472,10 +1472,20 @@ public final class BottleManager: @unchecked Sendable {
     /// applies the fixes the profile's game needs (see GameCompatibilityFix)
     /// and returns those that changed a file.
     public func applyGameCompatibilityFixes(profileName: String) throws -> [GameCompatibilityFix] {
-        guard let root = try hostGameRoot(profileName: profileName) else { return [] }
+        let root = try hostGameRoot(profileName: profileName)
+        let executable = launchedExecutable(profileName: profileName, gameRoot: root)
+        if let root {
+            return try GameCompatibilityFix.apply(inGameRoot: root, executable: executable, fileManager: fileManager)
+        }
+        guard let executable, GameCompatibilityFix.caveCraveBootConfig.matchesExecutable(executable),
+              fileManager.fileExists(atPath: executable.path) else { return [] }
+        let profile = try loadProfile(profileName)
+        let bottle = try loadBottle(profile.bottleName)
+        let prefix = URL(fileURLWithPath: bottle.prefixPath)
+        let directory = executable.deletingLastPathComponent()
+        try validateOpenVRLocation(directory, prefix: prefix)
         return try GameCompatibilityFix.apply(
-            inGameRoot: root, executable: launchedExecutable(profileName: profileName, gameRoot: root),
-            fileManager: fileManager)
+            inGameRoot: directory, executable: executable, fileManager: fileManager)
     }
 
     /// Call before launch: copies the Mac's own Arial into the profile's
