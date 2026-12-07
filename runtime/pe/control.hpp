@@ -72,6 +72,7 @@ void controlEndFramePose(XrSession session, XrTime predictedDisplayTime);
 struct ControlLocalDefinition {
     bool valid;
     XrPosef localFromQuest;
+    float eyeHeight;
 };
 
 // Returns the fresh ALVR head pose (LOCAL-from-HEAD) for locateTime: the
@@ -226,6 +227,7 @@ void controlFrameReady(
 // See control.cpp. Marks the session connected without a daemon, and feeds
 // one HeadPose or InputReset message to the receiver's own parsers.
 void controlTestConnect(XrSession session);
+void controlTestRecenter(XrTime changeTime);
 bool controlTestReceive(uint16_t type, const uint8_t* payload, size_t payloadLength);
 #endif
 

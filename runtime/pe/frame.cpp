@@ -331,10 +331,8 @@ void queueInteractionProfileChanged(XrSession session) {
 void queueReferenceSpaceChange(
     XrSession session,
     XrTime changeTime,
-    const XrPosef& poseInPreviousSpace) {
-    // LOCAL_FLOOR and STAGE share LOCAL's origin, so a recenter moves them
-    // by the same pose. Report LOCAL always and the floor spaces once the
-    // application has created one.
+    const XrPosef& poseInPreviousSpace,
+    const XrPosef& floorPoseInPreviousSpace) {
     const bool includeLocalFloor =
         sessionHasReferenceSpace(session, XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR);
     const bool includeStage =
@@ -350,6 +348,7 @@ void queueReferenceSpaceChange(
         event.poseValid = XR_TRUE;
         event.poseInPreviousSpace = poseInPreviousSpace;
         queueEventLocked(&event, sizeof(event));
+        event.poseInPreviousSpace = floorPoseInPreviousSpace;
         if (includeLocalFloor) {
             event.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
             queueEventLocked(&event, sizeof(event));

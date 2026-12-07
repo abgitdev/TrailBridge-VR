@@ -454,6 +454,17 @@ void logCallDetails(XrSession, const XrSwapchainCreateInfo* info, XrSwapchain*) 
         info->sampleCount, static_cast<unsigned long long>(info->usageFlags));
 }
 
+void logCallDetails(XrSession, const XrReferenceSpaceCreateInfo* info, XrSpace*) {
+    if (info == nullptr || info->type != XR_TYPE_REFERENCE_SPACE_CREATE_INFO) {
+        return;
+    }
+    const XrPosef& pose = info->poseInReferenceSpace;
+    std::fprintf(stderr,
+        "Basalt OpenXR: xrCreateReferenceSpace type=%d p=(%g,%g,%g) q=(%g,%g,%g,%g)\n",
+        info->referenceSpaceType, pose.position.x, pose.position.y, pose.position.z,
+        pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w);
+}
+
 void logEventDelivery(XrInstance, const XrEventDataBuffer* event) {
     if (event->type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
         const auto* state = reinterpret_cast<const XrEventDataSessionStateChanged*>(event);
@@ -669,7 +680,7 @@ static XrResult lookupInstanceProcAddr(
     } else if (std::strcmp(name, "xrEnumerateReferenceSpaces") == 0) {
         *function = BASALT_PROC("xrEnumerateReferenceSpaces", enumerateReferenceSpaces, Setup);
     } else if (std::strcmp(name, "xrCreateReferenceSpace") == 0) {
-        *function = BASALT_PROC("xrCreateReferenceSpace", createReferenceSpace, Setup);
+        *function = BASALT_PROC("xrCreateReferenceSpace", createReferenceSpace, Details);
     } else if (std::strcmp(name, "xrDestroySpace") == 0) {
         *function = BASALT_PROC("xrDestroySpace", destroySpace, Setup);
     } else if (std::strcmp(name, "xrEnumerateSwapchainFormats") == 0) {

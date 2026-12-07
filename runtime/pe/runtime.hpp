@@ -66,7 +66,8 @@ void queueInteractionProfileChanged(XrSession session);
 void queueReferenceSpaceChange(
     XrSession session,
     XrTime changeTime,
-    const XrPosef& poseInPreviousSpace);
+    const XrPosef& poseInPreviousSpace,
+    const XrPosef& floorPoseInPreviousSpace);
 bool isSpaceForSession(XrSpace space, XrSession session);
 bool isPoseWellFormed(const XrPosef& pose);
 // exportable is false for a quad-only (block-compressed) swapchain.

@@ -18,6 +18,7 @@
 #include "basalt_control_protocol.h"
 #include "pose_math.hpp"
 #include "control_file.hpp"
+#include "diagnostics.hpp"
 #include "head_pose_latch.hpp"
 
 namespace {
@@ -88,6 +89,7 @@ struct RecenterNotification {
     XrSession session = XR_NULL_HANDLE;
     XrTime changeTime = 0;
     XrPosef poseInPreviousSpace{};
+    XrPosef floorPoseInPreviousSpace{};
 };
 
 struct ButtonInputRecord {
@@ -136,6 +138,9 @@ uint64_t gTrackingGeneration = 1;
 bool gLocalOriginValid = false;
 XrPosef gLocalFromQuest{};
 XrPosef gPreviousLocalFromQuest{};
+bool gLocalAtEyeLevel = false;
+float gLocalEyeHeight = 0.0f;
+float gPreviousLocalEyeHeight = 0.0f;
 XrTime gLocalSpaceChangeTime = 0;
 // Latest xrWaitFrame predictedDisplayTime handed to the control session. A
 // recenter must not take effect at or before it: the application may already
@@ -183,6 +188,9 @@ void resetTrackingStateLocked() {
     gLocalOriginValid = false;
     gLocalFromQuest = basalt::identityPose();
     gPreviousLocalFromQuest = gLocalFromQuest;
+    gLocalAtEyeLevel = false;
+    gLocalEyeHeight = 0.0f;
+    gPreviousLocalEyeHeight = 0.0f;
     gLocalSpaceChangeTime = 0;
     gLatestPredictedDisplayTime = 0;
     resetInputsLocked();
@@ -257,15 +265,20 @@ XrPosef leveledHeadOrigin(const XrPosef& head) {
 void establishInitialLocalOriginLocked() {
     gLocalFromQuest = poseInvert(leveledHeadOrigin(gRawHeadPose));
     gPreviousLocalFromQuest = gLocalFromQuest;
+    gLocalAtEyeLevel = basalt::diagnosticSwitchEnabled("BASALT_OPENXR_LOCAL_AT_EYE_LEVEL");
+    gLocalEyeHeight = gLocalAtEyeLevel ? gRawHeadPose.position.y : 0.0f;
+    gPreviousLocalEyeHeight = gLocalEyeHeight;
     gLocalSpaceChangeTime = 0;
     gLocalOriginValid = true;
 }
 
-const XrPosef& localTransformForTimeLocked(XrTime locateTime) {
+bool usesPreviousLocalLocked(XrTime locateTime) {
     return locateTime > 0 && gLocalSpaceChangeTime > 0 &&
-                   locateTime < gLocalSpaceChangeTime
-        ? gPreviousLocalFromQuest
-        : gLocalFromQuest;
+           locateTime < gLocalSpaceChangeTime;
+}
+
+const XrPosef& localTransformForTimeLocked(XrTime locateTime) {
+    return usesPreviousLocalLocked(locateTime) ? gPreviousLocalFromQuest : gLocalFromQuest;
 }
 
 void recenterLocalOriginLocked(
@@ -276,13 +289,20 @@ void recenterLocalOriginLocked(
     const XrPosef originInPreviousLocal =
         leveledHeadOrigin(poseCompose(gLocalFromQuest, gRawHeadPose));
     gPreviousLocalFromQuest = gLocalFromQuest;
+    gPreviousLocalEyeHeight = gLocalEyeHeight;
+    if (gLocalAtEyeLevel) {
+        gLocalEyeHeight = gRawHeadPose.position.y;
+    }
     gLocalSpaceChangeTime = changeTime;
     gLocalFromQuest = poseCompose(
         poseInvert(originInPreviousLocal), gLocalFromQuest);
     notification->ready = true;
     notification->session = gControlSession;
     notification->changeTime = changeTime;
+    notification->floorPoseInPreviousSpace = originInPreviousLocal;
     notification->poseInPreviousSpace = originInPreviousLocal;
+    notification->poseInPreviousSpace.position.y +=
+        gLocalEyeHeight - gPreviousLocalEyeHeight;
 }
 
 // --- little-endian message building ----------------------------------------
@@ -765,7 +785,7 @@ DWORD WINAPI receiverThreadProc(LPVOID) {
         if (recenter.ready) {
             basalt::queueReferenceSpaceChange(
                 recenter.session, recenter.changeTime,
-                recenter.poseInPreviousSpace);
+                recenter.poseInPreviousSpace, recenter.floorPoseInPreviousSpace);
         }
     }
 }
@@ -1447,6 +1467,9 @@ bool controlHeadPose(
                                  gControlSession == session && gLocalOriginValid;
         localDefinition->localFromQuest = localDefinition->valid
             ? localTransformForTimeLocked(locateTime) : basalt::identityPose();
+        localDefinition->eyeHeight = localDefinition->valid
+            ? (usesPreviousLocalLocked(locateTime) ? gPreviousLocalEyeHeight : gLocalEyeHeight)
+            : 0.0f;
     }
     XrTime headArrival = gHeadPoseArrival;
     if (fresh) {
@@ -1832,6 +1855,13 @@ void controlTestConnect(XrSession session) {
     gControlSession = session;
     gSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     gReceiverFailed = false;
+    ReleaseSRWLockExclusive(&gControlLock);
+}
+
+void controlTestRecenter(XrTime changeTime) {
+    RecenterNotification recenter{};
+    AcquireSRWLockExclusive(&gControlLock);
+    recenterLocalOriginLocked(changeTime, &recenter);
     ReleaseSRWLockExclusive(&gControlLock);
 }
 

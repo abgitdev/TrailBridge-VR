@@ -64,6 +64,14 @@ struct SpaceRecord {
     XrPosef pose{};
 };
 
+XrPosef referencePoseInTracking(const SpaceRecord& record, float eyeHeight) {
+    XrPosef pose = record.pose;
+    if (record.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL && eyeHeight != 0.0f) {
+        pose.position.y += eyeHeight;
+    }
+    return pose;
+}
+
 bool isSupportedReferenceSpace(XrReferenceSpaceType type) {
     for (XrReferenceSpaceType supported : kSupportedReferenceSpaces) {
         if (supported == type) {
@@ -405,8 +413,9 @@ XrResult XRAPI_CALL locateSpace(
                         XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
     } else {
         XrPosef headInLocal{};
+        ControlLocalDefinition local{};
         const bool headTracked = controlHeadPose(
-            target.session, time, nullptr, &headInLocal);
+            target.session, time, nullptr, &headInLocal, false, &local);
         ControlInputSnapshot input{};
         controlInputSnapshot(target.session, &input, time);
 
@@ -427,7 +436,7 @@ XrResult XRAPI_CALL locateSpace(
             // VIEW-vs-floor query cancel the head transform and return a
             // constant pose, so titles rendered a frozen camera.
             if (record.referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW) {
-                *pose = record.pose;
+                *pose = referencePoseInTracking(record, local.eyeHeight);
                 return true;
             }
             if (!headTracked) {
@@ -537,7 +546,10 @@ XrResult XRAPI_CALL locateViews(
                 baseTracked = true;
             }
         } else {
-            baseInLocal = base.pose;
+            baseInLocal = referencePoseInTracking(base, local.eyeHeight);
+            if (base.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                local.localFromQuest.position.y -= local.eyeHeight;
+            }
             baseTracked = true;
         }
     } else {
@@ -577,10 +589,6 @@ XrResult XRAPI_CALL locateViews(
             heldTag = gHeldViews.tag;
         }
         ReleaseSRWLockShared(&gSpaceLock);
-        // LOCAL, LOCAL_FLOOR and STAGE share the LOCAL origin. Poses held on
-        // the other side of a recenter's changeTime would draw this frame
-        // shifted by the recenter, so re-express them in the definition this
-        // locate uses. Without a definition (disconnected) they stay as held.
         if (viewsHeld && base.kind == SpaceKind::kReference &&
             base.referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW &&
             heldLocal.valid && local.valid &&
@@ -746,7 +754,8 @@ bool resolveFrameQuad(
         }
         XrPosef headInLocal = identityPose();
         ControlPoseTag tag{};
-        const bool tracked = controlHeadPose(session, time, &tag, &headInLocal);
+        ControlLocalDefinition local{};
+        const bool tracked = controlHeadPose(session, time, &tag, &headInLocal, false, &local);
         const bool headLocked = quadSpace.kind == SpaceKind::kReference &&
             quadSpace.referenceSpaceType == XR_REFERENCE_SPACE_TYPE_VIEW;
         XrPosef headFromSpace = quadSpace.pose;
@@ -754,7 +763,7 @@ bool resolveFrameQuad(
             if (!tracked) {
                 return false;
             }
-            XrPosef localFromSpace = quadSpace.pose;
+            XrPosef localFromSpace{};
             if (quadSpace.kind == SpaceKind::kAction) {
                 uint32_t hand = UINT32_MAX;
                 bool aim = false;
@@ -768,6 +777,8 @@ bool resolveFrameQuad(
                 localFromSpace = touchActionPoseInLocal(
                     input.controllers[hand].poseInLocal, hand, aim,
                     touchGripPitchDegrees(), quadSpace.pose);
+            } else {
+                localFromSpace = referencePoseInTracking(quadSpace, local.eyeHeight);
             }
             headFromSpace = poseCompose(poseInvert(headInLocal), localFromSpace);
         }

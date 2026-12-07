@@ -7,6 +7,7 @@
 #include "runtime.hpp"
 #include "control.hpp"
 #include "frame_trace.hpp"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,9 +28,9 @@ void require(bool value, const char* message) {
 
 // One HeadPose message: Quest timestamp, orientation, position. Each packet
 // puts the head `timestamp` millimetres along x, so a pose names its packet.
-void headPacket(uint64_t timestamp) {
+void headPacket(uint64_t timestamp, float height = 1.5f) {
     uint8_t payload[8 + 7 * sizeof(float)]{};
-    const float values[7] = {0, 0, 0, 1, static_cast<float>(timestamp) / 1000.0f, 1.5f, 0};
+    const float values[7] = {0, 0, 0, 1, static_cast<float>(timestamp) / 1000.0f, height, 0};
     std::memcpy(payload, &timestamp, sizeof(timestamp));
     std::memcpy(payload + sizeof(timestamp), values, sizeof(values));
     require(basalt::controlTestReceive(BASALT_MSG_HEAD_POSE, payload, sizeof(payload)), "head packet accepted");
@@ -98,6 +99,103 @@ XrSpace referenceSpace(XrReferenceSpaceType type) {
     XrSpace space = XR_NULL_HANDLE;
     require(basalt::createReferenceSpace(session, &info, &space) == XR_SUCCESS, "reference space");
     return space;
+}
+
+void checkHeight(float actual, float expected) {
+    require(std::abs(actual - expected) < 0.0001f, "expected space height");
+}
+
+XrPosef locatePose(XrSpace target, XrSpace base, XrTime time) {
+    XrSpaceLocation location{XR_TYPE_SPACE_LOCATION, nullptr, 0, {}};
+    require(basalt::locateSpace(target, base, time, &location) == XR_SUCCESS &&
+                (location.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0,
+            "locate space height");
+    return location.pose;
+}
+
+XrViewStateFlags locateEyes(XrSpace base, XrTime time, XrView (&eyes)[2]) {
+    XrViewLocateInfo info{};
+    info.type = XR_TYPE_VIEW_LOCATE_INFO;
+    info.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    info.displayTime = time;
+    info.space = base;
+    XrViewState state{};
+    state.type = XR_TYPE_VIEW_STATE;
+    eyes[0].type = eyes[1].type = XR_TYPE_VIEW;
+    uint32_t count = 0;
+    require(basalt::locateViews(session, &info, &state, 2, &count, eyes) == XR_SUCCESS &&
+                count == 2, "locate stereo views");
+    return state.viewStateFlags;
+}
+
+void checkEyeLevelLocal(bool enabled) {
+    using namespace basalt;
+    require(SetEnvironmentVariableA("BASALT_OPENXR_LOCAL_AT_EYE_LEVEL", enabled ? "1" : nullptr),
+            "configure LOCAL height");
+    controlTestConnect(session);
+    const XrSpace local = referenceSpace(XR_REFERENCE_SPACE_TYPE_LOCAL);
+    const XrSpace view = referenceSpace(XR_REFERENCE_SPACE_TYPE_VIEW);
+    const XrSpace floor = referenceSpace(XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR);
+    const XrSpace stage = referenceSpace(XR_REFERENCE_SPACE_TYPE_STAGE);
+
+    auto checkSpaces = [&](XrTime time, float headHeight, float originHeight) {
+        for (const XrSpace base : {local, floor, stage}) {
+            const float expected = headHeight - (base == local ? originHeight : 0.0f);
+            checkHeight(locatePose(view, base, time).position.y, expected);
+            checkHeight(locatePose(base, view, time).position.y, -expected);
+
+            XrView eyes[2]{};
+            require(locateEyes(base, time, eyes) == (kTracked | kValid),
+                    "locate tracked stereo views");
+            ControlFrameView projection[2]{};
+            for (uint32_t eye = 0; eye < 2; ++eye) {
+                checkHeight(eyes[eye].pose.position.y, expected);
+                projection[eye].pose = eyes[eye].pose;
+            }
+            XrPosef quadPose{};
+            quadPose.orientation.w = 1;
+            quadPose.position.z = -1;
+            XrPosef eyeFromQuad[2]{};
+            require(resolveFrameQuad(session, time, local, quadPose, base, projection, eyeFromQuad),
+                    "resolve LOCAL quad with projection");
+            for (const auto& pose : eyeFromQuad) {
+                checkHeight(pose.position.y, originHeight - headHeight);
+            }
+        }
+        ControlFrameView views[2]{};
+        XrPosef quadPose{};
+        quadPose.orientation.w = 1;
+        quadPose.position.z = -1;
+        XrPosef eyeFromQuad[2]{};
+        require(resolveFrameQuad(session, time, local, quadPose, XR_NULL_HANDLE, views, eyeFromQuad),
+                "resolve standalone LOCAL quad");
+        for (const auto& pose : eyeFromQuad) {
+            checkHeight(pose.position.y, originHeight - headHeight);
+        }
+    };
+
+    constexpr XrTime changeTime = 2;
+    headPacket(1000);
+    checkSpaces(changeTime - 1, 1.5f, enabled ? 1.5f : 0.0f);
+    headPacket(2000, 1.75f);
+    checkSpaces(changeTime - 1, 1.75f, enabled ? 1.5f : 0.0f);
+    controlTestRecenter(changeTime);
+    checkSpaces(changeTime - 1, 1.75f, enabled ? 1.5f : 0.0f);
+    checkSpaces(changeTime, 1.75f, enabled ? 1.75f : 0.0f);
+
+    XrView eyes[2]{};
+    require(locateEyes(local, changeTime - 1, eyes) == (kTracked | kValid),
+            "locate LOCAL eyes before recenter");
+    ControlPoseTag tag{};
+    require(locatedViewsPoseTag(session, changeTime - 1, &tag) && tag.questTimestamp == 2000,
+            "LOCAL eye poses retain their headset sample tag");
+    require(controlTestReceive(BASALT_MSG_INPUT_RESET, nullptr, 0), "input reset accepted");
+    require(locateEyes(local, changeTime, eyes) == kValid, "hold LOCAL eyes through recenter");
+    for (const auto& eye : eyes) {
+        checkHeight(eye.pose.position.y, enabled ? 0.0f : 1.75f);
+    }
+    controlSessionDestroyed(session);
+    invalidateSpacesForSession(session);
 }
 
 void expectSessionState(XrSessionState expected) {
@@ -171,6 +269,9 @@ bool getActionPoseSource(XrSession, XrAction, XrPath, uint32_t*, bool*) { return
 int main(int argc, char** argv) {
     using namespace basalt;
     require(argc == 2, "trace path argument");
+    checkEyeLevelLocal(true);
+    checkEyeLevelLocal(false);
+    std::puts("PASS: LOCAL height, recenter timing and quad placement with opt-in on and off");
     checkEarlyFocus(true, true);
     checkEarlyFocus(true, false);
     checkEarlyFocus(false, true);
