@@ -80,6 +80,7 @@ final class GameCompatibilityFixTests: XCTestCase {
             ("Gun Club VR.exe", [arrayIndex: "1"]),
             ("Cave Crave VR.exe", [arrayIndex: "1"]),
             ("Flatout.exe", [arrayIndex: "1", eyeLevel: "1"]),
+            ("Flatout64_s.exe", [arrayIndex: "1", eyeLevel: "1"]),
             ("DIG VR.exe", [eyeLevel: "1"]),
         ]
         for (executable, environment) in cases {

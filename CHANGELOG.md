@@ -4,6 +4,14 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- Add Steam Game lists five more games as verified in the headset, and the README lists them too:
+  Gun Club VR, Cooking Simulator VR, Cave Crave VR, DIG VR and FlatOut 4: Total Insanity VR.
+- Half-Life: Alyx and Gun Club VR start again in their current Steam versions, which ask for newer
+  OpenVR interfaces. Alyx no longer waits on a black screen for a trigger press after loading:
+  the app's OpenComposite build continues past that prompt.
+- SUPERHOT VR's current Steam version runs through its own OpenXR; the game list and the README
+  say so.
+
 - The Library shows each Steam installation and its launch profile on one card and counts it once.
 
 - SUPERHOT VR, Gun Club VR, Cave Crave VR and FlatOut 4: Total Insanity VR now launch with

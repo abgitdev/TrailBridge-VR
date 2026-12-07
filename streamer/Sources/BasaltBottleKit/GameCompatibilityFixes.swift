@@ -65,12 +65,15 @@ public enum GameCompatibilityFix: String, CaseIterable, Sendable {
             .map(String.init)?.lowercased() ?? ""
         var environment = [String: String]()
         switch fileName {
-        case "vtolvr.exe", "superhot_vr.exe", "gun club vr.exe", "cave crave vr.exe", "flatout.exe":
+        case "vtolvr.exe", "superhot_vr.exe", "gun club vr.exe", "cave crave vr.exe", "flatout.exe",
+             "flatout64_s.exe":
             environment["DXMT_BASALT_ARRAY_INDEX_FROM_ANY_SHADER"] = "1"
         default: break
         }
-        if fileName == "flatout.exe" || fileName == "dig vr.exe" {
+        switch fileName {
+        case "flatout.exe", "flatout64_s.exe", "dig vr.exe":
             environment["BASALT_OPENXR_LOCAL_AT_EYE_LEVEL"] = "1"
+        default: break
         }
         return environment
     }

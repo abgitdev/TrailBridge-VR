@@ -70,10 +70,8 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
               environmentName: "gunman-contracts", needsOpenVR: false, verifiedIn: november2026),
         .init(id: "620980", name: "Beat Saber", appID: "620980",
               environmentName: "beat-saber", needsOpenVR: false, verifiedIn: november2026),
-        // OpenComposite passes SUPERHOT VR's image flipped, which the runtime
-        // accepts since 0.2.4.
         .init(id: "617830", name: "SUPERHOT VR", appID: "617830",
-              environmentName: "superhot-vr", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "superhot-vr", needsOpenVR: false, verifiedIn: december2026),
         // GERONIMO (Unreal Engine 5) runs its own OpenXR loader and needs the
         // Unreal Engine fixes of 0.2.4.
         .init(id: "2019620", name: "GERONIMO", appID: "2019620",
@@ -101,11 +99,21 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
         // Half-Life: Alyx needs OpenComposite set up as the OpenVR runtime,
         // which OpenVR support does, and -vr, which the launch adds.
         .init(id: "546560", name: "Half-Life: Alyx", appID: "546560",
-              environmentName: "half-life-alyx", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "half-life-alyx", needsOpenVR: true, verifiedIn: december2026),
         .init(id: "1540210", name: "Arizona Sunshine® VR 2", appID: "1540210",
               environmentName: "arizona-sunshine-vr-2", needsOpenVR: true, verifiedIn: december2026),
         .init(id: "2897700", name: "Arizona Sunshine® VR Remake", appID: "2897700",
               environmentName: "arizona-sunshine-vr-remake", needsOpenVR: true, verifiedIn: december2026),
+        .init(id: "691320", name: "Gun Club VR", appID: "691320",
+              environmentName: "gun-club-vr", needsOpenVR: true, verifiedIn: december2026),
+        .init(id: "1358140", name: "Cooking Simulator VR", appID: "1358140",
+              environmentName: "cooking-simulator-vr", needsOpenVR: false, verifiedIn: december2026),
+        .init(id: "3929970", name: "Cave Crave VR", appID: "3929970",
+              environmentName: "cave-crave-vr", needsOpenVR: false, verifiedIn: december2026),
+        .init(id: "2891460", name: "DIG VR", appID: "2891460",
+              environmentName: "dig-vr", needsOpenVR: false, verifiedIn: december2026),
+        .init(id: "3844750", name: "FlatOut 4: Total Insanity VR", appID: "3844750",
+              environmentName: "flatout-4-total-insanity-vr", needsOpenVR: false, verifiedIn: december2026),
     ]
     public static let other = Self(id: "other", name: "Another game", appID: nil,
         environmentName: nil, needsOpenVR: false)
