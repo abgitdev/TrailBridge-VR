@@ -50,7 +50,7 @@ public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
         // VTOL VR draws both eyes in one pass; GameCompatibilityFix
         // vtolVRSinglePass keeps that mode and its launch variable.
         .init(id: "667970", name: "VTOL VR", appID: "667970",
-              environmentName: "vtol-vr", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "vtol-vr", needsOpenVR: true, verifiedIn: december2026),
         // BONELAB runs its own OpenXR loader and needs no OpenComposite.
         .init(id: "1592190", name: "BONELAB", appID: "1592190",
               environmentName: "bonelab", needsOpenVR: false, verifiedIn: november2026),

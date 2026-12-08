@@ -401,7 +401,9 @@ final class SteamGameWizardTests: XCTestCase {
                         "Cave Crave VR", "DIG VR", "FlatOut 4: Total Insanity VR"])
         XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 27)
         XCTAssertEqual(SteamCatalogGame.verified.map(\.verifiedIn),
-                       Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 10)
+                       Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 2)
+                           + [VerifiedMonth(year: 2026, month: 12)]
+                           + Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 7)
                            + [VerifiedMonth(year: 2026, month: 12)]
                            + Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 8)
                            + Array(repeating: VerifiedMonth(year: 2026, month: 12), count: 8))
