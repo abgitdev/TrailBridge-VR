@@ -1,9 +1,15 @@
+#include <stdint.h>
 #include <stdio.h>
 #include <windows.h>
 
 typedef void *(*core_factory)(const char *, int *);
 typedef int (*version_check)(void *, const char *);
 typedef _Bool (*flat_version_check)(const char *);
+typedef uint32_t (*init_call)(int *, int, const char *);
+typedef uint32_t (*token_call)(void);
+typedef void (*shutdown_call)(void);
+typedef void *(*generic_call)(const char *, int *);
+typedef _Bool (*vulkan_extensions_call)(int, uint32_t, char *, uint32_t *);
 
 int main(int argc, char **argv)
 {
@@ -37,6 +43,44 @@ int main(int argc, char **argv)
         printf("FAIL: IVRIPCResourceManagerClient_001 is accepted\n");
         return 1;
     }
+    init_call init = (init_call)GetProcAddress(dll, "VR_InitInternal2");
+    token_call token = (token_call)GetProcAddress(dll, "VR_GetInitToken");
+    shutdown_call shutdown = (shutdown_call)GetProcAddress(dll, "VR_ShutdownInternal");
+    generic_call generic = (generic_call)GetProcAddress(dll, "VR_GetGenericInterface");
+    if (!init || !token || !shutdown || !generic) {
+        printf("FAIL: an init export is missing\n");
+        return 1;
+    }
+    uint32_t before = token();
+    int error = -1;
+    uint32_t started = init(&error, 14, NULL);
+    if (error != 0 || started == before || token() != started) {
+        printf("FAIL: RuntimeInformation init returned token %u after %u, error %d\n", started, before, error);
+        return 1;
+    }
+    void **table = generic("FnTable:IVRRuntimeInformation_001", &error);
+    uint32_t required = 7;
+    if (!table || error != 0 || ((vulkan_extensions_call)table[0])(0, 0, NULL, &required) || required != 0) {
+        printf("FAIL: FnTable:IVRRuntimeInformation_001 does not answer while initialised\n");
+        return 1;
+    }
+    shutdown();
+    uint32_t stopped = token();
+    if (stopped == started || stopped == before) {
+        printf("FAIL: the init token stayed %u across VR_ShutdownInternal\n", stopped);
+        return 1;
+    }
+    if (generic("FnTable:IVRRuntimeInformation_001", &error) || error != 109) {
+        printf("FAIL: an interface is handed out after VR_ShutdownInternal, error %d\n", error);
+        return 1;
+    }
+    required = 7;
+    if (((vulkan_extensions_call)table[0])(0, 0, NULL, &required) || required != 7) {
+        printf("FAIL: a call through the FnTable kept from before VR_ShutdownInternal reached the interface\n");
+        return 1;
+    }
+    printf("PASS: init token %u, %u after init, %u after shutdown; the kept FnTable returns without a call\n",
+        before, started, stopped);
     printf("PASS: loaded, and IVRClientCore_003 answers through its table\n");
     return 0;
 }

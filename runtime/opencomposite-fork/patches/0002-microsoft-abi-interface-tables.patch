@@ -1,5 +1,5 @@
 diff --git a/OCOVR/openvr_api.cpp b/OCOVR/openvr_api.cpp
-index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903bd14e55c 100644
+index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..817e13bd7f6553b1d67d85a28d9c36d4222f904e 100644
 --- a/OCOVR/openvr_api.cpp
 +++ b/OCOVR/openvr_api.cpp
 @@ -24,12 +24,17 @@ using namespace vr;
@@ -7,7 +7,8 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
  // Binary-compatible openvr_api.dll implementation
  static bool running;
 -static bool running_ovr; // are we in an apptype which uses LibOVR?
- static uint32_t current_init_token = 1;
+-static uint32_t current_init_token = 1;
++static uint32_t current_init_token = 0;
  static EVRApplicationType current_apptype;
  
  static alternativeCoreFactory_t alternativeCoreFactory = nullptr;
@@ -132,8 +133,12 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
  		// clang-format on
  
  	default:
-@@ -254,7 +252,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
- 		return current_init_token;
+@@ -251,10 +249,10 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+ 	}
+ 
+ 	if (eApplicationType == VRApplication_Utility) {
+-		return current_init_token;
++		return ++current_init_token;
  	}
  
 -	if (eApplicationType != VRApplication_Scene)
@@ -141,7 +146,7 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
  #ifndef _WIN32
  		if (eApplicationType != VRApplication_Background) // Proton uses this
  #endif
-@@ -263,10 +261,10 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+@@ -263,26 +261,26 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
  	if (running)
  		ERR("Cannot init VR: Already running!");
  
@@ -150,11 +155,22 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
  	current_apptype = eApplicationType;
  	running = true;
 +	if (eApplicationType == VRApplication_RuntimeInformation)
-+		return current_init_token;
++		return ++current_init_token;
  
  	// TODO seperate this from the rest of dllmain
  	IBackend* backend = DrvOpenXR::CreateOpenXRBackend(pStartupInfo);
-@@ -282,7 +280,7 @@ VR_INTERFACE uint32_t VR_CALLTYPE VR_InitInternal2(EVRInitError* peError, EVRApp
+ 	if (!backend && peError) {
+ 		*peError = VRInitError_Init_Internal;
+-	} else {
+-		BackendManager::Create(backend);
++		return 0;
+ 	}
+ 
+-	return current_init_token;
++	BackendManager::Create(backend);
++	return ++current_init_token;
+ }
+ 
  VR_INTERFACE bool VR_CALLTYPE VR_IsHmdPresent()
  {
  	// If we're already running, then Oculus's implementation fails with XR_ERROR_RUNTIME_FAILURE
@@ -172,7 +188,7 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
  }
  
  VR_INTERFACE bool VR_CALLTYPE VR_IsRuntimeInstalled()
-@@ -352,7 +350,8 @@ VR_INTERFACE void VR_CALLTYPE VR_ShutdownInternal()
+@@ -352,9 +350,11 @@ VR_INTERFACE void VR_CALLTYPE VR_ShutdownInternal()
  	interfaces.clear();
  
  	// Shut down OpenXR
@@ -181,8 +197,11 @@ index a49444a8ec84ed014ecaf4df2fc05bd03cdbf5c3..9d3902dce95df3764aadffc9e906c903
 +		BackendManager::Reset();
  
  	running = false;
++	++current_init_token;
  }
-@@ -381,7 +380,7 @@ VR_INTERFACE void* VRClientCoreFactory(const char* pInterfaceName, int* pReturnC
+ 
+ VR_INTERFACE void* VRClientCoreFactory(const char* pInterfaceName, int* pReturnCode)
+@@ -381,7 +381,7 @@ VR_INTERFACE void* VRClientCoreFactory(const char* pInterfaceName, int* pReturnC
  #define CLIENT_VER(ver)                                       \
  	if (IVRClientCore_##ver::IVRClientCore_Version == name) { \
  		static CVRClientCore_##ver inst;                      \
@@ -275,7 +294,7 @@ index 0000000000000000000000000000000000000000..ade49f17fc29d6226fa4fa78b59de24d
 +	static constexpr auto Call = Select();
 +};
 diff --git a/scripts/stubs/codegen.py b/scripts/stubs/codegen.py
-index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad559f90f9d 100644
+index 39cebd42d8df75e5f601cf06f331410814f28f84..310faf433e837ba6e0204c9aa1eecf2f6e51730b 100644
 --- a/scripts/stubs/codegen.py
 +++ b/scripts/stubs/codegen.py
 @@ -11,6 +11,7 @@ def write_header(filename, iface):
@@ -286,7 +305,7 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
  
      for i in iface.versions:
          header.write(f'#include "{i.header_filename()}"\n')
-@@ -31,7 +32,15 @@ private:
+@@ -31,8 +32,17 @@ private:
      const std::shared_ptr<{iface.basename()}> base;
  public:
      virtual void** _GetStatFuncList() override;
@@ -301,9 +320,11 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
 +public:
 +#endif
      {cname}();
++    ~{cname}() override;
      // Interface methods:
  """.replace("    ", "\t").strip())
-@@ -78,7 +87,7 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
+     # Note we're doing this strip-then-write-newline dance to get the files to be exactly the same as the old
+@@ -78,7 +88,7 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
  
          fi.write(f"""
  // Misc for {cname}:
@@ -312,7 +333,7 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
  // Interface methods for {cname}:
  """.lstrip())
  
-@@ -112,8 +121,25 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
+@@ -112,8 +122,25 @@ std::shared_ptr<{cls}> GetCreate{getter_name}() {{
          # Generate the fntable
          _build_fntable(fi, ver)
  
@@ -340,7 +361,7 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
  
  
  def _build_fntable(fi, ver: InterfaceDef):
-@@ -121,22 +147,22 @@ def _build_fntable(fi, ver: InterfaceDef):
+@@ -121,22 +148,24 @@ def _build_fntable(fi, ver: InterfaceDef):
      prefix = f"fntable_{ver.varname()}_{ver.version}"
      inst_name = f"{prefix}_instance"
      func_array_name = f"{prefix}_funcs"
@@ -349,11 +370,14 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
  
      fi.write(f"// FnTable for {cname}:\n")
      fi.write(f"static {cname} *{inst_name} = NULL;\n")
++    fi.write(f"{cname}::~{cname}() {{ if ({inst_name} == this) {inst_name} = NULL; }}\n")
  
      # Generate the stub functions
 -    for func in ver.functions:
+-        call_stmt = f"return {inst_name}->{func.name}({func.args_names()});"
 +    for index, func in enumerate(ver.functions):
-         call_stmt = f"return {inst_name}->{func.name}({func.args_names()});"
++        empty_result = "" if func.return_type == "void" else " {}"
++        call_stmt = f"if (!{inst_name}) return{empty_result}; return {inst_name}->{func.name}({func.args_names()});"
  
          fi.write(
 -            f"static {func.return_type} OPENVR_FNTABLE_CALLTYPE {func_name_template % func.name}({func.args_str()}) {{ {call_stmt} }}\n")
@@ -368,7 +392,7 @@ index 39cebd42d8df75e5f601cf06f331410814f28f84..d06e89ef581af8cb1a996ea6a6808ad5
  
      fi.write("};\n")
  
-@@ -148,7 +174,7 @@ def _build_fntable(fi, ver: InterfaceDef):
+@@ -148,7 +177,7 @@ def _build_fntable(fi, ver: InterfaceDef):
  def write_stub_footer(fi, interfaces: List[InterfaceSpec]):
      # Generate CreateInterfaceByName
      fi.write("// Get interface by name\n")

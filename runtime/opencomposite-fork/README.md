@@ -33,6 +33,9 @@ Each changed file is in exactly one patch; the series applies in order and build
   virtual methods that return a structure. The generated interfaces now publish Microsoft-layout
   tables of thunks (`MsvcInterface.h`) that take `this` in RCX and the result storage in RDX, as
   Valve's DLL does; `FnTable:` interfaces keep their C tables. `VRHeadsetView` is exported.
+  `VR_GetInitToken` changes on every successful init and on shutdown, as Valve's does; a call
+  through a `FnTable:` interface kept past shutdown returns zero instead of reaching the freed
+  object.
 - `0003-parse-openvr-2.18-headers.patch`: the header splitter and parser handle the newer
   headers' multi-line declarations and scoped enums.
 - `0004-openvr-interface-versions.patch`: `IVRSystem_023` and `_026`, `IVRCompositor_029`,
@@ -71,8 +74,9 @@ and `OpenComposite` markers the app looks for, exports all 27 functions of Valve
 `VRHeadsetView`, and has its source archive beside it. `test-opencomposite.zsh` loads the DLL in
 the pinned Wine that `make runtime-test` sets up, without a headset: its static initialisers run,
 `VRClientCoreFactory` hands out `IVRClientCore_003`, and calls through that table accept
-`IVRSystem_026` and refuse `IVRIPCResourceManagerClient_001` (`load-smoke.c`). It does not start
-an OpenXR session, so the interfaces themselves are covered only by a run in the headset.
+`IVRSystem_026` and refuse `IVRIPCResourceManagerClient_001`; a `RuntimeInformation` init and
+shutdown change the init token and leave a kept `FnTable:` harmless (`load-smoke.c`). It does not
+start an OpenXR session, so the interfaces themselves are covered only by a run in the headset.
 
 32-bit (x86) games are not supported: `MsvcInterface.h` implements the Windows x64 convention
 only.
