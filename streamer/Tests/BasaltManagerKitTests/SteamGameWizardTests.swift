@@ -166,6 +166,39 @@ final class SteamGameWizardTests: XCTestCase {
         XCTAssertEqual(facts.nextStep, .steam)
     }
 
+    func testWizardStaysDoneAfterClosingSteamWhenSignInWasTheOnlyReadinessEvidence() {
+        var facts = SteamWizardFacts()
+        facts.chosen = true
+        facts.bottleExists = true
+        facts.prepared = true
+        facts.steamExists = true
+        facts.loggedOn = true
+        facts.gameInstalled = true
+        XCTAssertEqual(facts.nextStep, .profile)
+        facts.profileExists = true
+        facts.profileJustAdded = true
+        facts.loggedOn = false
+        XCTAssertEqual(facts.nextStep, .done)
+        facts.profileJustAdded = false
+        XCTAssertEqual(facts.nextStep, .steam)
+    }
+
+    func testWizardStaysDoneAfterClosingSteamBeforeProfilesRefresh() {
+        var facts = SteamWizardFacts()
+        facts.chosen = true
+        facts.bottleExists = true
+        facts.prepared = true
+        facts.steamExists = true
+        facts.gameInstalled = true
+        facts.profileExists = false
+        facts.loggedOn = false
+        XCTAssertEqual(facts.nextStep, .steam)
+        facts.profileJustAdded = true
+        XCTAssertEqual(facts.nextStep, .done)
+        facts.bootstrapReady = true
+        XCTAssertEqual(facts.nextStep, .done)
+    }
+
     func testRetryAfterTimeoutRestartsOnlyAMissingClient() {
         XCTAssertEqual(SteamSetupRetryDecision.decide(ownedClientRunning: false, ready: false),
                        .startPlainSteamIfLogStaysSilent)

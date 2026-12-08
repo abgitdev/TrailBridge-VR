@@ -21,13 +21,19 @@ public enum PlayStart: Equatable, Sendable {
         manifests.contains { (try? SteamUpdateState.parse($0).isReady) != true }
     }
 
+    public static func shouldCloseSteamWindow(session: Session, steamSetupEnvironment: String?, environments: [String],
+                                              gameEnvironment: String?, steamBusy: Bool, steamLaunchedApp: Bool) -> Bool {
+        guard !steamBusy, !steamLaunchedApp,
+              let window = steamWindowEnvironment(session: session, steamSetupEnvironment: steamSetupEnvironment,
+                                                  environments: environments) else { return false }
+        return window == gameEnvironment
+    }
+
     public static func decide(session: Session, steamSetupEnvironment: String?, environments: [String],
                               gameEnvironment: String?, steamBusy: Bool) -> Self {
         guard session != .none else { return .start }
-        guard !steamBusy,
-              let window = steamWindowEnvironment(session: session, steamSetupEnvironment: steamSetupEnvironment,
-                                                  environments: environments),
-              window == gameEnvironment else { return .unavailable }
-        return .closeSteamFirst
+        return shouldCloseSteamWindow(session: session, steamSetupEnvironment: steamSetupEnvironment,
+                                      environments: environments, gameEnvironment: gameEnvironment,
+                                      steamBusy: steamBusy, steamLaunchedApp: false) ? .closeSteamFirst : .unavailable
     }
 }

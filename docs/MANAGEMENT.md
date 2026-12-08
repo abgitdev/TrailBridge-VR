@@ -98,6 +98,8 @@ shows the session state with a Stop button.
    While another session runs, Play is unavailable, with one exception: when that session is the
    Steam window of the game's own environment and Steam is neither downloading nor updating
    anything there, Play closes it the way Stop does and then starts the game.
+   After a game is added, TrailBridge closes that environment's Steam window when Steam has nothing
+   left to download, while a Steam window opened to start the Mod Manager stays open.
 6. **Stream** shows the session state, the effective stream settings for the selected game, the
    latest Quest FPS, actual wire Mbps, and input-to-display latency with bounded sparkline history
    and average/min/max, and the raw session log (copyable, and clearable between sessions). Stopping the session terminates both children;

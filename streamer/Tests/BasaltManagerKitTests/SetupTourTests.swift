@@ -409,8 +409,8 @@ final class SetupTourTests: XCTestCase {
             XCTAssertFalse(tour.waitsForGame)
             hint = try shown(tour)
             XCTAssertEqual(hint.label, "Game · step 4 of 5")
-            XCTAssertEqual(hint.text, "The game is added. Steam is still open. Click “Stop” in the sidebar, "
-                + "or “Play” on the game once Steam has finished: it closes Steam first.")
+            XCTAssertEqual(hint.text, "If Steam is still open, wait until it’s idle. Then click “Stop” in the sidebar "
+                + "or “Play” on the game.")
             XCTAssertEqual(hint.target, .sidebarStop)
 
             // Steam is stopped: the OpenVR label is next.

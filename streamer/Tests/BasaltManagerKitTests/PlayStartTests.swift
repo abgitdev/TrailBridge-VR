@@ -50,6 +50,27 @@ final class PlayStartTests: XCTestCase {
         XCTAssertEqual(decide(.utility(label: "BSManager")), .unavailable)
     }
 
+    func testAddingAGameOnlyClosesTheIdleSteamWindowInItsOwnEnvironment() {
+        func shouldClose(_ session: PlayStart.Session, setup: String? = nil, environment: String? = "vtol-vr",
+                         busy: Bool = false, launchedApp: Bool = false) -> Bool {
+            PlayStart.shouldCloseSteamWindow(session: session, steamSetupEnvironment: setup,
+                                             environments: environments, gameEnvironment: environment,
+                                             steamBusy: busy, steamLaunchedApp: launchedApp)
+        }
+
+        XCTAssertTrue(shouldClose(window("vtol-vr")))
+        XCTAssertFalse(shouldClose(window("vtol-vr"), busy: true))
+        XCTAssertFalse(shouldClose(window("vtol-vr"), environment: nil))
+        XCTAssertFalse(shouldClose(window("vtol-vr"), launchedApp: true))
+        XCTAssertFalse(shouldClose(window("gunman-contracts")))
+        XCTAssertFalse(shouldClose(.game))
+        XCTAssertFalse(shouldClose(window("vtol-vr"), setup: "vtol-vr"))
+        XCTAssertFalse(shouldClose(.utility(label: "Steam Setup"), setup: "vtol-vr"))
+        XCTAssertFalse(shouldClose(.utility(label: "Game Installer")))
+        XCTAssertFalse(shouldClose(.utility(label: "BSManager")))
+        XCTAssertFalse(shouldClose(.none))
+    }
+
     func testSteamIsBusyUnlessEveryAppIsFullyInstalledAndIdle() {
         let installed = "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n\t\"StateFlags\"\t\t\"4\"\n}\n"
         let downloading = "\"AppState\"\n{\n\t\"appid\"\t\t\"20\"\n\t\"StateFlags\"\t\t\"1026\"\n}\n"

@@ -26,6 +26,7 @@ extension BasaltAppModel {
         if let game = steamWizardGame {
             facts.gameInstalled = disk.installedAppIDs.contains(game.appID)
             facts.gameDownloading = !facts.gameInstalled && disk.downloads[game.appID] != nil
+            facts.profileJustAdded = steamWizardAddedGameID == game.id
             facts.profileExists = disk.profiles.contains {
                 $0.bottleName == bottle.name && $0.source == .steam
                     && ($0.arguments.contains(game.appID) || $0.environment["SteamAppId"] == game.appID
@@ -397,9 +398,9 @@ struct SteamGameWizard: View {
         .frame(width: 660, height: 560)
         .onAppear { model.steamWizardPresented = true }
         .onDisappear {
-            model.steamWizardPresented = false
             // A game that was added is done with: the next opening chooses anew.
             if step == .done { model.steamWizardChoiceID = nil }
+            model.steamWizardPresented = false
         }
         .task {
             model.steamWizardDisk = nil

@@ -4,6 +4,8 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
+- After a game is added to the Library, TrailBridge closes that environment's Steam window when
+  Steam has nothing left to download. A Steam window opened to start the Mod Manager stays open.
 - Add Steam Game no longer shows a month next to each verified game. The list says once that the
   games were tested in the headset as of 8 December 2026, and the game notes no longer state
   session lengths.

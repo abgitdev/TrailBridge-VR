@@ -429,11 +429,13 @@ public struct SteamWizardFacts {
     /// "Download Game" has nothing more to do.
     public var gameDownloading = false
     public var profileExists = false
+    public var profileJustAdded = false
     public init() {}
     public var nextStep: SteamWizardStep {
         if !chosen { return .choose }
         if !bottleExists { return .create }
         if !prepared { return .prepare }
+        if gameInstalled && profileJustAdded { return .done }
         // A fresh sign-in proves the client works even when its update was
         // never confirmed, e.g. after Stop or a timeout and "Open Steam".
         if installingSteam || !steamExists || (!bootstrapReady && !loggedOn) { return .steam }

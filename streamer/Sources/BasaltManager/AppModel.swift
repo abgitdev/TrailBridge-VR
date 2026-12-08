@@ -212,7 +212,10 @@ final class BasaltAppModel: ObservableObject {
     @Published var steamUpdateMessage: String?
     @Published var startDespiteSteamUpdate = false
     @Published var steamWizardChoiceID: String? {
-        didSet { saveSteamWizardPreference(steamWizardChoiceID, forKey: "steamWizard.game") }
+        didSet {
+            steamWizardAddedGameID = nil
+            saveSteamWizardPreference(steamWizardChoiceID, forKey: "steamWizard.game")
+        }
     }
     @Published var steamWizardCustomName = "steam-games" {
         didSet { saveSteamWizardPreference(steamWizardCustomName, forKey: "steamWizard.environment") }
@@ -225,7 +228,10 @@ final class BasaltAppModel: ObservableObject {
     @Published var steamWizardChecking = false
     @Published var steamWizardWorking = false
     @Published private(set) var creatingSteamProfiles = Set<String>()
-    var steamWizardPresented = false
+    @Published private(set) var steamWizardAddedGameID: String?
+    var steamWizardPresented = false {
+        didSet { if !steamWizardPresented { steamWizardAddedGameID = nil } }
+    }
     @Published private(set) var steamSetupActivities = [String: SteamSetupActivity]()
     @Published private(set) var steamBootstrapReady = [String: Bool]()
     @Published private(set) var steamConnectionStates = [String: SteamConnectionState]()
@@ -246,7 +252,9 @@ final class BasaltAppModel: ObservableObject {
     private var pendingPlainSteamStart: UUID?
     private var steamSetupWatch: Task<Void, Never>?
     private var steamConnectionWatch: Task<Void, Never>?
-    private var steamConnectionObservation: (bottle: DiscoveredBottle, offset: Int, sessionID: UUID)?
+    private var steamConnectionObservation: (
+        bottle: DiscoveredBottle, offset: Int, sessionID: UUID, launchedApp: Bool
+    )?
     private var steamRequestProcesses = [UUID: Process]()
     private var wineShutdownFailed = false
     private var wineShutdownError: String?
@@ -758,9 +766,16 @@ final class BasaltAppModel: ObservableObject {
         do {
             let profile = try SteamInstallation.gameProfile(named: name, game: game, prefix: prefix)
             try manager.saveProfile(profile)
+            if steamWizardPresented, steamWizardGame?.id == game.id {
+                steamWizardAddedGameID = game.id
+            }
+            let steamSessionID = utilitySessionID
             let manager = manager
             _ = await Task.detached { OpenVRAutoSetup.afterAdding(profile, manager: manager) }.value
             await refresh()
+            if let steamSessionID {
+                Task { await closeSteamAfterAdding(in: bottle, sessionID: steamSessionID) }
+            }
         } catch {
             present(error)
         }
@@ -1180,7 +1195,7 @@ final class BasaltAppModel: ObservableObject {
             let command = try SteamInstallation.signInCommand(bottle: bottle, manager: manager, launching: appID)
             let id = try launchUtility(command, label: PlayStart.steamWindowLabel(environment: bottle.name),
                                     waitsForBottle: true)
-            observeSteamConnection(in: bottle, after: offset, sessionID: id)
+            observeSteamConnection(in: bottle, after: offset, sessionID: id, launchedApp: appID != nil)
             // No setup can be running now; a stopped or cancelled one is stale.
             steamSetupActivities[bottle.id] = nil
             steamWizardError = nil
@@ -1460,6 +1475,19 @@ final class BasaltAppModel: ObservableObject {
         !steamIdleEnvironments.contains(environment) || !steamRequestProcesses.isEmpty
     }
 
+    private func closeSteamAfterAdding(in bottle: DiscoveredBottle, sessionID: UUID) async {
+        guard let observation = steamConnectionObservation, observation.sessionID == sessionID,
+              observation.bottle.id == bottle.id,
+              steamRequestProcesses.isEmpty else { return }
+        await readSteamActivity(in: bottle)
+        guard utilitySessionID == sessionID,
+              PlayStart.shouldCloseSteamWindow(
+                  session: playSession, steamSetupEnvironment: steamSetupEnvironment,
+                  environments: discoveredBottles.map(\.name), gameEnvironment: bottle.name,
+                  steamBusy: steamBusy(in: bottle.name), steamLaunchedApp: observation.launchedApp) else { return }
+        await closeSteam(in: bottle)
+    }
+
     var steamWindowIdle: Bool {
         steamWindowEnvironment.map { !steamBusy(in: $0) } ?? false
     }
@@ -1474,7 +1502,9 @@ final class BasaltAppModel: ObservableObject {
 
     private func readSteamActivity(in bottle: DiscoveredBottle) async {
         let prefix = bottle.prefix
+        let sessionID = utilitySessionID
         let busy = await Task.detached { PlayStart.steamBusy(manifests: SteamLibraryDiscovery().manifests(in: prefix)) }.value
+        guard utilitySessionID == sessionID else { return }
         if busy == steamIdleEnvironments.contains(bottle.name) {
             if busy { steamIdleEnvironments.remove(bottle.name) } else { steamIdleEnvironments.insert(bottle.name) }
         }
@@ -2674,7 +2704,9 @@ final class BasaltAppModel: ObservableObject {
         guard !steamClosing.contains(bottle.id), !steamRestarting.contains(bottle.id) else { return }
         steamTroubles[bottle.id] = nil
         switch steamRun(in: bottle) {
-        case .setup, .window, .game: stop()
+        case .setup, .window, .game:
+            stop()
+            await wineShutdown?.task.value
         case .closing: return
         case nil: await stopLeftoverWine(in: bottle)
         }
@@ -2784,10 +2816,11 @@ final class BasaltAppModel: ObservableObject {
         launchSteam(in: bottle)
     }
 
-    private func observeSteamConnection(in bottle: DiscoveredBottle, after offset: Int, sessionID: UUID) {
+    private func observeSteamConnection(in bottle: DiscoveredBottle, after offset: Int, sessionID: UUID,
+                                        launchedApp: Bool) {
         steamConnectionStates[bottle.id] = .waiting
         if steamIdleEnvironments.contains(bottle.name) { steamIdleEnvironments.remove(bottle.name) }
-        steamConnectionObservation = (bottle, offset, sessionID)
+        steamConnectionObservation = (bottle, offset, sessionID, launchedApp)
         steamConnectionWatch?.cancel()
         steamConnectionWatch = Task { [weak self] in
             while !Task.isCancelled {
