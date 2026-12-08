@@ -69,15 +69,17 @@ final class SteamDirectLaunchTests: XCTestCase {
 
     // MARK: - Choosing a launch option
 
-    func testLaunchRankPrefersSteamVRThenTheDefaultAndNeverServersOrBetas() {
+    func testLaunchRankPrefersSteamVRThenOpenXRThenTheDefaultAndNeverServersOrBetas() {
         func rank(_ option: SteamLaunchOption) -> Int? { SteamDirectLaunch.launchRank(option) }
         XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "vr")), 0)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe")), 1)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "Default")), 1)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "option1")), 2)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "othervr")), 3)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", architecture: "32")), 11)
-        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", operatingSystems: "windows, macos")), 1)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "openxr")), 1)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "OpenXR")), 1)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe")), 2)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "Default")), 2)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "option1")), 3)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", type: "othervr")), 4)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", architecture: "32")), 12)
+        XCTAssertEqual(rank(SteamLaunchOption(executable: "a.exe", operatingSystems: "windows, macos")), 2)
         for option in [
             SteamLaunchOption(executable: "a.exe", operatingSystems: "linux"),
             SteamLaunchOption(executable: "a.exe", operatingSystems: "macos,linux"),
@@ -128,6 +130,48 @@ final class SteamDirectLaunchTests: XCTestCase {
         XCTAssertEqual(launch.arguments, ["-vr", "-openxr"])
         XCTAssertEqual(launch.workingDirectory.standardizedFileURL.path,
                        install.appendingPathComponent("bin/win64").standardizedFileURL.path)
+    }
+
+    func testStartsTheOpenXRLaunchOptionBeforeANonVRDefault() throws {
+        let steam = try SteamPrefix(test: self)
+        let install = try steam.install(appID: "20", folder: "Game", files: ["Game.exe"])
+        try steam.writeAppInfo(AppInfoFixture(format: SteamAppInfo.format29, apps: [
+            (id: 20, information: Self.information(launch: [
+                [("executable", .string("Game.exe")), ("type", .string("openxr"))],
+                [
+                    ("executable", .string("Game.exe")),
+                    ("arguments", .string("-NonVR")),
+                    ("type", .string("default")),
+                ],
+            ])),
+        ]).data())
+
+        let launch = try SteamDirectLaunch.resolve(appID: "20", prefix: steam.prefix)
+
+        XCTAssertEqual(launch.origin, .steamLaunchOptions)
+        XCTAssertEqual(launch.executable.standardizedFileURL.path,
+                       install.appendingPathComponent("Game.exe").standardizedFileURL.path)
+        XCTAssertEqual(launch.arguments, [])
+    }
+
+    func testStartsTheSteamVRLaunchOptionBeforeTheOpenXROne() throws {
+        let steam = try SteamPrefix(test: self)
+        _ = try steam.install(appID: "30", folder: "Game", files: ["Game.exe"])
+        try steam.writeAppInfo(AppInfoFixture(format: SteamAppInfo.format29, apps: [
+            (id: 30, information: Self.information(launch: [
+                [
+                    ("executable", .string("Game.exe")),
+                    ("arguments", .string("-forceOpenXR")),
+                    ("type", .string("openxr")),
+                ],
+                [("executable", .string("Game.exe")), ("type", .string("vr"))],
+            ])),
+        ]).data())
+
+        let launch = try SteamDirectLaunch.resolve(appID: "30", prefix: steam.prefix)
+
+        XCTAssertEqual(launch.origin, .steamLaunchOptions)
+        XCTAssertEqual(launch.arguments, [])
     }
 
     func testSkipsLaunchOptionsWhoseExecutableIsMissingOrOutsideTheGame() throws {

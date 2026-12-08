@@ -12,6 +12,8 @@ All notable changes to TrailBridge VR are documented here.
 - The VTOL VR card offers Play with Mods when VTOL VR Mod Loader is installed in the same
   environment. It starts the game inside the session with Doorstop enabled; the Mod Loader's own
   launch button starts the game outside the session, which leaves the headset black.
+- The app starts a game's OpenXR launch option before its default one. Gunman Contracts - Stand
+  Alone lists both on Steam, and its default option starts the game without VR.
 
 ## 0.2.6 — 2026-12-07
 

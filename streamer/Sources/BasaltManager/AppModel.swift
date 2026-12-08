@@ -1673,8 +1673,9 @@ final class BasaltAppModel: ObservableObject {
                 appendLog(L10n.string(
                     .modelProfileVariablesDropped, command.droppedEnvironment.joined(separator: ", ")))
             }
-            if command.steamLaunch != nil, let executable = command.arguments.first {
-                appendLog(L10n.string(.modelSteamDirectLaunch, executable))
+            if let launch = command.steamLaunch, let executable = command.arguments.first {
+                appendLog(L10n.string(.modelSteamDirectLaunch,
+                                      ([executable] + launch.arguments).joined(separator: " ")))
             }
             if !command.addedAlyxArguments.isEmpty {
                 appendLog(L10n.string(.modelAlyxLaunchArguments, command.addedAlyxArguments.joined(separator: " ")))

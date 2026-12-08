@@ -151,9 +151,9 @@ extension SteamDirectLaunch {
     }
 
     /// The best launch option for TrailBridge whose executable exists:
-    /// SteamVR's own option first, then the default one, the numbered ones,
-    /// and the option for other VR systems last. Options for other systems,
-    /// beta branches, servers and editors are never used.
+    /// SteamVR's own option first, then the OpenXR one, the default one, the
+    /// numbered ones, and the option for other VR systems last. Options for
+    /// other systems, beta branches, servers and editors are never used.
     static func fromLaunchOptions(appID: UInt32, install: URL, steamRoots: [URL],
                                   fileManager: FileManager) -> SteamDirectLaunch? {
         for root in steamRoots {
@@ -202,10 +202,11 @@ extension SteamDirectLaunch {
         let rank: Int
         switch option.type.lowercased() {
         case "vr": rank = 0
-        case "", "default": rank = 1
+        case "openxr": rank = 1
+        case "", "default": rank = 2
         case "server", "editor", "manual", "openvroverlay", "osvr": return nil
-        case "othervr": rank = 3
-        default: rank = 2  // option1…option3 and none
+        case "othervr": rank = 4
+        default: rank = 3  // option1…option3 and none
         }
         return option.architecture == "32" ? rank + 10 : rank
     }
