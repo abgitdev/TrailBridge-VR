@@ -409,8 +409,8 @@ final class SetupTourTests: XCTestCase {
             XCTAssertFalse(tour.waitsForGame)
             hint = try shown(tour)
             XCTAssertEqual(hint.label, "Game · step 4 of 5")
-            XCTAssertEqual(hint.text, "The game is added. Steam is still open, so “Play” is not available. "
-                + "If the game has finished downloading, click “Stop” in the sidebar.")
+            XCTAssertEqual(hint.text, "The game is added. Steam is still open. Click “Stop” in the sidebar, "
+                + "or “Play” on the game once Steam has finished: it closes Steam first.")
             XCTAssertEqual(hint.target, .sidebarStop)
 
             // Steam is stopped: the OpenVR label is next.
@@ -1264,8 +1264,8 @@ final class SetupTourTests: XCTestCase {
             game.handle(.next)
             hint = try shown(game)
             XCTAssertEqual(hint.label, "Game · review, step 5 of 6")
-            XCTAssertEqual(hint.text, "While Steam is open, “Play” is not available. “Stop” "
-                + "shows in the sidebar only while it is open.")
+            XCTAssertEqual(hint.text, "While Steam is open, “Stop” shows in the sidebar. When Steam is idle, "
+                + "“Play” on a game in the same environment closes it first.")
             // "Stop" is in the sidebar only while Steam is open.
             XCTAssertNil(hint.target)
             feed(&game) { $0.session = .windowsApp }

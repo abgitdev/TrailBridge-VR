@@ -692,8 +692,8 @@ final class QuickPathTourTests: XCTestCase {
         XCTAssertEqual(play.text, "Click “Play”.")
         XCTAssertEqual(play.buttons.map(play.title(of:)), ["Back", "Not working?"])
         XCTAssertEqual(play.help?.tips, [
-            "“Play” is not available while a Windows app (Steam or an installer) is open "
-                + "or a game is being added. Click “Stop”, or wait until it finishes.",
+            "“Play” is not available while a Windows app or Steam's setup is open, a game is being added, "
+                + "or Steam is downloading or open in another environment. Click “Stop”, or wait until it finishes.",
         ])
         XCTAssertEqual(play.help?.options, [])
 

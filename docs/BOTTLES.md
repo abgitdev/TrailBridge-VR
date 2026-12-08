@@ -76,8 +76,8 @@ launch the profile is resolved to the game's own executable (`SteamDirectLaunch`
 
 1. the executable TrailBridge verified for the game, for the verified games;
 2. else Steam's launch option for the app in `appcache/appinfo.vdf` (versions 39 to 42): the
-   SteamVR option first, then the default and numbered ones, never options for other systems, beta
-   branches, servers or editors; its arguments come first;
+   SteamVR option first, then the OpenXR one, the default and numbered ones, never options for
+   other systems, beta branches, servers or editors; its arguments come first;
 3. else the game folder from the app's `appmanifest_APP_ID.acf` in any library listed in
    `libraryfolders.vdf`: a Unity player (`Game.exe` beside `Game_Data`), the `.exe` named like the
    folder, an Unreal `*-Win64-Shipping.exe`, or the only probable game.
@@ -102,6 +102,13 @@ In Library → More → OpenVR Support… (also available in Edit Launch Profile
 and turn the switch on. Install OpenVR Support preserves the original; Uninstall OpenVR Support
 restores it and removes only an ini starting with `; Managed by BasaltVR`. Existing user
 configuration is preserved.
+
+For a verified game that needs OpenVR, Play sets up OpenVR support by itself when the card shows
+SET UP OPENVR and the game folder holds exactly one 64-bit `openvr_api.dll`. A game with several
+such DLLs is set up by hand; 32-bit games are not supported. The session log then says "OpenVR
+support was set up for this game.", or "OpenVR support could not be set up:" with the reason, and
+the game starts either way. After OpenVR Support is turned off in the sheet, Play no longer sets it
+up by itself until it is turned on there again.
 
 Every Play repairs the set-up after Steam has finished updating and writes the bundled build
 wherever OpenComposite is set up: a game DLL that Steam restored, an OpenComposite DLL from an

@@ -690,7 +690,7 @@ private struct ProfileMenuItems: View {
             Button(L(.libraryPlayWithMods)) {
                 Task { await model.launch(profileName: profile.name, withVTOLVRMods: true) }
             }
-            .disabled(model.sessionState.isActive || model.isImportingGameFolder)
+            .disabled(model.playStart(forProfile: profile.name) == .unavailable || model.isImportingGameFolder)
             .help(L(.libraryPlayWithModsHelp))
             Divider()
         }
@@ -745,7 +745,8 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
                     }
                 }
                 .overlay {
-                    if let profileName, hovering, !model.sessionState.isActive, !model.isImportingGameFolder {
+                    if let profileName, hovering, model.playStart(forProfile: profileName) != .unavailable,
+                       !model.isImportingGameFolder {
                         Button {
                             Task { await model.launch(profileName: profileName) }
                         } label: {
@@ -950,7 +951,7 @@ private struct GameTile<SetupAction: View, MenuItems: View>: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(TBPrimaryButtonStyle())
-                .disabled(model.sessionState.isActive || model.isImportingGameFolder)
+                .disabled(model.playStart(forProfile: profileName) == .unavailable || model.isImportingGameFolder)
             }
         } else {
             setupAction

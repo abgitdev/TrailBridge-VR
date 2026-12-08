@@ -228,6 +228,7 @@ final class BasaltAppModel: ObservableObject {
     @Published private(set) var steamSetupActivities = [String: SteamSetupActivity]()
     @Published private(set) var steamBootstrapReady = [String: Bool]()
     @Published private(set) var steamConnectionStates = [String: SteamConnectionState]()
+    @Published private(set) var steamIdleEnvironments = Set<String>()
     /// What went wrong with Steam in an environment, shown next to
     /// "Restart Steam" and "Close Steam".
     @Published private(set) var steamTroubles = [String: SteamTrouble]()
@@ -854,7 +855,7 @@ final class BasaltAppModel: ObservableObject {
     func installOpenComposite(profileName: String, target: URL) async throws {
         let manager = manager
         let installed = try await Task.detached {
-            try manager.installOpenComposite(profileName: profileName, targetDLL: target)
+            try OpenVRAutoSetup.install(profileName: profileName, targetDLL: target, manager: manager)
         }.value
         if installed.standardizedFileURL != target.standardizedFileURL {
             appendLog(L10n.string(.modelOpenVRRuntimeInstalled))
@@ -1169,7 +1170,8 @@ final class BasaltAppModel: ObservableObject {
             }
             let offset = Self.fileSize(at: SteamInstallation.connectionLogURL(in: bottle.prefix)) ?? 0
             let command = try SteamInstallation.signInCommand(bottle: bottle, manager: manager)
-            let id = try launchUtility(command, label: "Steam • \(bottle.name)", waitsForBottle: true)
+            let id = try launchUtility(command, label: PlayStart.steamWindowLabel(environment: bottle.name),
+                                    waitsForBottle: true)
             observeSteamConnection(in: bottle, after: offset, sessionID: id)
             // No setup can be running now; a stopped or cancelled one is stale.
             steamSetupActivities[bottle.id] = nil
@@ -1385,9 +1387,56 @@ final class BasaltAppModel: ObservableObject {
         }
     }
 
+    private var playSession: PlayStart.Session {
+        switch sessionState {
+        case .stopped, .failed: .none
+        case .starting, .streaming: .game
+        case .utility(let label): .utility(label: label)
+        }
+    }
+
+    private var steamSetupEnvironment: String? {
+        discoveredBottles.first { $0.id == steamSetupBottleID }?.name
+    }
+
+    var steamWindowEnvironment: String? {
+        PlayStart.steamWindowEnvironment(session: playSession, steamSetupEnvironment: steamSetupEnvironment,
+                                         environments: discoveredBottles.map(\.name))
+    }
+
+    private func steamBusy(in environment: String) -> Bool {
+        !steamIdleEnvironments.contains(environment) || !steamRequestProcesses.isEmpty
+    }
+
+    var steamWindowIdle: Bool {
+        steamWindowEnvironment.map { !steamBusy(in: $0) } ?? false
+    }
+
+    func playStart(forProfile profileName: String) -> PlayStart {
+        PlayStart.decide(
+            session: playSession, steamSetupEnvironment: steamSetupEnvironment,
+            environments: discoveredBottles.map(\.name),
+            gameEnvironment: profiles.first { $0.name == profileName }?.bottleName,
+            steamBusy: steamWindowEnvironment.map(steamBusy(in:)) ?? false)
+    }
+
+    private func readSteamActivity(in bottle: DiscoveredBottle) async {
+        let prefix = bottle.prefix
+        let busy = await Task.detached { PlayStart.steamBusy(manifests: SteamLibraryDiscovery().manifests(in: prefix)) }.value
+        if busy == steamIdleEnvironments.contains(bottle.name) {
+            if busy { steamIdleEnvironments.remove(bottle.name) } else { steamIdleEnvironments.insert(bottle.name) }
+        }
+    }
+
     func launch(profileName: String, withVTOLVRMods: Bool = false) async {
-        guard !sessionState.isActive else { return }
+        if playStart(forProfile: profileName) == .closeSteamFirst,
+           let window = discoveredBottles.first(where: { $0.name == steamWindowEnvironment }) {
+            await readSteamActivity(in: window)
+        }
+        let start = playStart(forProfile: profileName)
+        guard start != .unavailable else { return }
         guard !isImportingGameFolder else { alertMessage = L10n.string(.folderImportPlayBlocked); return }
+        if start == .closeSteamFirst { stop() }
         let launchID = UUID()
         activeLaunchID = launchID
         // Stop can run at any await below; never resume a stopped launch.
@@ -1624,10 +1673,24 @@ final class BasaltAppModel: ObservableObject {
             // Steam can restore its original DLL during an update or verification.
             let openVRProfile = try manager.loadProfile(profileName)
             if openVRProfile.gameRoot != nil || openVRProfile.openCompositeRuntimeArchitecture != nil {
-                openVRBadges[profileName] = try await Task.detached {
+                let badge = try await Task.detached {
                     try OpenVRBadgeState.inspect(profileName: profileName, manager: manager)
                 }.value
+                openVRBadges[profileName] = badge
                 try ensureCurrent()
+                if badge == .needsSetup {
+                    let setup = await Task.detached {
+                        Result { try OpenVRAutoSetup.run(profileName: profileName, badge: badge, manager: manager) }
+                    }.value
+                    try ensureCurrent()
+                    switch setup {
+                    case .success(let outcome):
+                        if outcome != nil { appendLog(L10n.string(.modelOpenVRSetUpAutomatically)) }
+                        if outcome == .installedAsRuntime { appendLog(L10n.string(.modelOpenVRRuntimeInstalled)) }
+                    case .failure(let error):
+                        appendLog(L10n.string(.modelOpenVRSetupFailed, error.localizedDescription))
+                    }
+                }
                 let repaired = try await Task.detached {
                     try manager.repairOpenComposite(profileName: profileName)
                 }.value
@@ -1775,6 +1838,7 @@ final class BasaltAppModel: ObservableObject {
         steamConnectionWatch = nil
         steamConnectionObservation = nil
         steamConnectionStates = [:]
+        if !steamIdleEnvironments.isEmpty { steamIdleEnvironments = [] }
         // Both are about a Steam that runs; a failed stop is reported anew.
         steamTroubles = steamTroubles.filter { if case .stopFailed = $0.value { true } else { false } }
         steamDownloadStalls = [:]
@@ -2496,7 +2560,7 @@ final class BasaltAppModel: ObservableObject {
            shutdown.commands.contains(where: { Self.prefix(of: $0) == bottle.prefix.path }) { return .closing }
         guard sessionState.isActive else { return nil }
         if steamSetupBottleID == bottle.id { return .setup }
-        if sessionState == .utility("Steam • \(bottle.name)") { return .window }
+        if sessionState == .utility(PlayStart.steamWindowLabel(environment: bottle.name)) { return .window }
         if let command = activeWineCommand, Self.prefix(of: command) == bottle.prefix.path { return .game }
         return nil
     }
@@ -2658,12 +2722,14 @@ final class BasaltAppModel: ObservableObject {
 
     private func observeSteamConnection(in bottle: DiscoveredBottle, after offset: Int, sessionID: UUID) {
         steamConnectionStates[bottle.id] = .waiting
+        if steamIdleEnvironments.contains(bottle.name) { steamIdleEnvironments.remove(bottle.name) }
         steamConnectionObservation = (bottle, offset, sessionID)
         steamConnectionWatch?.cancel()
         steamConnectionWatch = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.utilitySessionID == sessionID else { return }
                 self.recheckSteamConnection()
+                await self.readSteamActivity(in: bottle)
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }

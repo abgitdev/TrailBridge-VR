@@ -750,17 +750,7 @@ public struct SteamLibraryDiscovery: @unchecked Sendable {
         for steamRoot in roots {
             let executable = steamRoot.appendingPathComponent("steam.exe")
             guard fileManager.fileExists(atPath: executable.path) else { continue }
-            var steamApps = [steamRoot.appendingPathComponent("steamapps", isDirectory: true)]
-            let libraries = steamApps[0].appendingPathComponent("libraryfolders.vdf")
-            if let value = try? String(contentsOf: libraries, encoding: .utf8) {
-                for path in Self.values(for: "path", in: value) {
-                    if let root = hostURL(forWindowsPath: path, prefix: bottle.prefix) {
-                        steamApps.append(root.appendingPathComponent("steamapps", isDirectory: true))
-                    }
-                }
-            }
-
-            for folder in unique(steamApps) {
+            for folder in steamAppsFolders(of: steamRoot, prefix: bottle.prefix) {
                 guard let manifests = try? fileManager.contentsOfDirectory(
                     at: folder, includingPropertiesForKeys: nil,
                     options: [.skipsHiddenFiles]) else { continue }
@@ -786,6 +776,29 @@ public struct SteamLibraryDiscovery: @unchecked Sendable {
             }
         }
         return Array(games.values)
+    }
+
+    public func manifests(in prefix: URL) -> [String] {
+        let folders = unique(steamRoots(in: prefix).flatMap { steamAppsFolders(of: $0, prefix: prefix) })
+        return folders.flatMap { folder in
+            ((try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                    options: [.skipsHiddenFiles])) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix("appmanifest_") && $0.pathExtension.lowercased() == "acf" }
+                .map { (try? String(contentsOf: $0, encoding: .utf8)) ?? "" }
+        }
+    }
+
+    private func steamAppsFolders(of steamRoot: URL, prefix: URL) -> [URL] {
+        var steamApps = [steamRoot.appendingPathComponent("steamapps", isDirectory: true)]
+        let libraries = steamApps[0].appendingPathComponent("libraryfolders.vdf")
+        if let value = try? String(contentsOf: libraries, encoding: .utf8) {
+            for path in Self.values(for: "path", in: value) {
+                if let root = hostURL(forWindowsPath: path, prefix: prefix) {
+                    steamApps.append(root.appendingPathComponent("steamapps", isDirectory: true))
+                }
+            }
+        }
+        return unique(steamApps)
     }
 
     public static func value(for key: String, in vdf: String) -> String? {

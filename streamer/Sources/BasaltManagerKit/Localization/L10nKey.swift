@@ -42,6 +42,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelStreamerExitedBeforeReady
     case modelWaitingHeadset
     case modelOpenVRReinstalled
+    case modelOpenVRSetUpAutomatically
+    case modelOpenVRSetupFailed
     case modelOpenVRRuntimeInstalled
     case modelAlyxLaunchArguments
     case modelVTOLVRMods
@@ -288,6 +290,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case streamOverWiFi
     case streamOverUSB
     case streamUtilityDetail
+    case streamSteamWindowDetail
     case streamGame
     case streamStopHelp
     case streamOpenLibrary

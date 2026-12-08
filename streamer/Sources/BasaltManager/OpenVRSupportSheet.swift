@@ -197,7 +197,7 @@ struct OpenVRSupportSheet: View {
     private func uninstall() {
         guard !locked else { return }
         do {
-            try model.manager.uninstallOpenComposite(profileName: profile.name, targetDLL: selected)
+            try OpenVRAutoSetup.uninstall(profileName: profile.name, targetDLL: selected, manager: model.manager)
             refresh()
         } catch { self.error = error.localizedDescription }
     }

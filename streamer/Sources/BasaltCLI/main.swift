@@ -311,8 +311,9 @@ private struct BasaltCLI {
                 executable: executable, arguments: arguments,
                 workingDirectory: cwd, environment: environment,
                 gameRoot: gameRoot, title: title)
-            profile.openCompositeRuntimeArchitecture =
-                (try? manager.loadProfile(name))?.openCompositeRuntimeArchitecture
+            let saved = try? manager.loadProfile(name)
+            profile.openCompositeRuntimeArchitecture = saved?.openCompositeRuntimeArchitecture
+            profile.openVRSupportTurnedOff = saved?.openVRSupportTurnedOff
             try manager.saveProfile(profile)
             print("Saved launch profile '\(name)'")
         default:

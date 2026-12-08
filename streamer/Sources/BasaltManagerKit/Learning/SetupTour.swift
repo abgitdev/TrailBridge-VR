@@ -65,7 +65,7 @@ public struct SetupTour: Equatable, Sendable {
         case gameFolder
         /// The window was closed and the game is still on its way.
         case gameWait
-        /// Steam stayed open, so Play is greyed out.
+        /// Steam stayed open after the download.
         case gameStopSteam
         /// The game's label asks for the OpenVR plug-in.
         case gameOpenVR
@@ -613,8 +613,8 @@ public struct SetupTour: Equatable, Sendable {
     /// The step of "Game" the facts ask for; nil when the chapter is done.
     private func gameRoute() -> Step? {
         if facts.hasLaunchableGame {
-            // Play is greyed out while Steam is open, and so is the OpenVR
-            // switch: Steam goes first.
+            // The OpenVR switch is greyed out while Steam is open: Steam
+            // goes first.
             if facts.session == .windowsApp { return .gameStopSteam }
             if facts.gameNeedingOpenVR != nil, !skippedOpenVR { return .gameOpenVR }
             return nil

@@ -78,6 +78,9 @@ shows the session state with a Stop button.
    (`winhttp.dll` and `doorstop_config.ini`), the card's **More actions** menu (⋯) also offers **Play with Mods**:
    the same launch with `--doorstop-enabled true` after the game's arguments and `winhttp=n,b`
    added to `WINEDLLOVERRIDES`, for that launch only; the profile is not changed.
+   While another session runs, Play is unavailable, with one exception: when that session is the
+   Steam window of the game's own environment and Steam is neither downloading nor updating
+   anything there, Play closes it the way Stop does and then starts the game.
 6. **Stream** shows the session state, the effective stream settings for the selected game, the
    latest Quest FPS, actual wire Mbps, and input-to-display latency with bounded sparkline history
    and average/min/max, and the raw session log (copyable, and clearable between sessions). Stopping the session terminates both children;
@@ -145,6 +148,8 @@ OpenComposite (GPL-3.0-or-later) comes with TrailBridge VR as its own Windows x6
 Profile…) finds game DLLs inside the profile’s managed game folder. Choose a target if several
 exist and turn the switch on; nothing is downloaded. 32-bit games are not supported. Uninstall
 OpenVR Support restores the original DLL and removes only BasaltVR-generated configuration.
+For the verified games that need OpenVR, Play sets it up by itself when the game folder holds
+exactly one 64-bit `openvr_api.dll`, unless it was turned off in OpenVR Support.
 
 TrailBridge VR is published as a DMG. The app in it is signed ad hoc, not with an Apple Developer
 ID, and is not notarized. It holds the OpenXR runtime and the DXMT fork and no Wine: the app

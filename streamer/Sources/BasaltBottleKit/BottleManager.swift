@@ -96,6 +96,7 @@ public struct LaunchProfile: Codable, Equatable, Sendable {
     public var title: String?
     /// Nil keeps the original per-game DLL replacement behavior.
     public var openCompositeRuntimeArchitecture: OpenCompositeArchitecture?
+    public var openVRSupportTurnedOff: Bool?
 
     public init(name: String, bottleName: String, source: LaunchSource,
                 executable: String, arguments: [String] = [],

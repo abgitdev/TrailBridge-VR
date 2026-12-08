@@ -243,7 +243,7 @@ private struct SessionHero: View {
         case .starting: L(.streamPreparing)
         case .streaming:
             model.displayedStreamSettings.connection == .wired ? L(.streamOverUSB) : L(.streamOverWiFi)
-        case .utility: L(.streamUtilityDetail)
+        case .utility: model.steamWindowIdle ? L(.streamSteamWindowDetail) : L(.streamUtilityDetail)
         case .failed(let message): message
         }
     }
@@ -1060,7 +1060,7 @@ private struct SessionHistoryRow: View {
     }
 
     private var canReplay: Bool {
-        !model.sessionState.isActive && !model.isImportingGameFolder
+        model.playStart(forProfile: record.profileName) != .unavailable && !model.isImportingGameFolder
             && model.launchableProfiles.contains { $0.name == record.profileName }
     }
 
