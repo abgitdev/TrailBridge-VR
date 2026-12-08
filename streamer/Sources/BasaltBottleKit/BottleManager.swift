@@ -552,6 +552,7 @@ public final class BottleManager: @unchecked Sendable {
                     "Managed directory resolves outside the Basalt data root: \(directory.path)")
             }
         }
+        RetiredOpenCompositeDownload.remove(fromDataRoot: paths.root, fileManager: fileManager)
     }
 
     public func engines() -> [BottleEngine] {

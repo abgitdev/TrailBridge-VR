@@ -7,6 +7,8 @@ All notable changes to TrailBridge VR are documented here.
 - Add Steam Game no longer shows a month next to each verified game. The list says once that the
   games were tested in the headset as of 8 December 2026, and the game notes no longer state
   session lengths.
+- The app removes the `Downloads/OpenComposite` folder that versions up to 0.2.5 downloaded into,
+  when it holds only that download. It has not been read since 0.2.6.
 
 ## 0.2.6 — 2026-12-07
 

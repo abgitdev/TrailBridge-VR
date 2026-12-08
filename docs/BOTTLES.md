@@ -108,7 +108,7 @@ wherever OpenComposite is set up: a game DLL that Steam restored, an OpenComposi
 earlier TrailBridge version or from the OpenComposite site, and the bottle's runtime copy in
 `C:\OpenComposite\bin`. A newer app therefore brings its OpenComposite to every game at the next
 Play. Earlier versions kept a downloaded copy under `Downloads/OpenComposite/` in the data folder;
-it is no longer read and can be deleted.
+it is no longer read, and the app removes the folder when it holds only that old download.
 
 32-bit games (an x86 `openvr_api.dll`) are not supported: the build's OpenVR interface tables
 follow the Windows x64 calling convention only. OpenVR Support cannot be turned on for them. A
