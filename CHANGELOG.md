@@ -15,6 +15,8 @@ All notable changes to TrailBridge VR are documented here.
   Manager… has Steam start the Mod Loader's Mod Manager with the game's folder already recorded.
   The Mod Manager's own Play button starts the game outside the session, which leaves the headset
   black.
+- Play with Mods and Mod Manager… keep the five newest log files in each of VTOL VR Mod Loader's
+  three log folders and remove older ones.
 - The included OpenComposite build changes its init token on every init and shutdown, as Valve's
   DLL does, and a call through a `FnTable:` interface kept past shutdown returns zero instead of
   reaching a freed object. VTOL VR crashed there when it left VR to open its map editor.

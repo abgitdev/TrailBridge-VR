@@ -14,6 +14,8 @@ public enum VTOLVRModLoader {
     static let gamePathName = "vtolvrpath.txt"
     static let loaderAssembly = "Managed/Mod Loader.dll"
     static let modManager = "Manager/Mod Manager.exe"
+    static let logFolders = [(["Logs"], "GameLog_"), (["SteamQueries", "Logs"], "Log_"), (["Manager", "Logs"], "Log_")]
+    static let keptLogs = 5
 
     public struct Offer: Equatable, Sendable {
         public var playWithMods: Bool
@@ -34,10 +36,12 @@ public enum VTOLVRModLoader {
     public struct Setup: Equatable, Sendable {
         public var written: [String]
         public var gamePathFailure: SetupError?
+        public var removedLogs: Int
 
-        public init(written: [String] = [], gamePathFailure: SetupError? = nil) {
+        public init(written: [String] = [], gamePathFailure: SetupError? = nil, removedLogs: Int = 0) {
             self.written = written
             self.gamePathFailure = gamePathFailure
+            self.removedLogs = removedLogs
         }
     }
 
@@ -96,7 +100,39 @@ public enum VTOLVRModLoader {
         } catch let error as SetupError where !forModManager {
             setup.gamePathFailure = error
         }
+        setup.removedLogs = trimLogs(in: root, fileManager: fileManager)
         return setup
+    }
+
+    static func trimLogs(in root: URL, fileManager: FileManager) -> Int {
+        var removed = 0
+        for (components, prefix) in logFolders {
+            var folder = root
+            var isFolder = true
+            for component in components where isFolder {
+                folder.appendPathComponent(component, isDirectory: true)
+                isFolder = (try? fileManager.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType)
+                    == .typeDirectory
+            }
+            guard isFolder, let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { continue }
+            let logs = names.compactMap { name -> (url: URL, date: Date, number: String)? in
+                let stem = name.dropFirst(prefix.count).dropLast(4)
+                guard name.hasPrefix(prefix), name.hasSuffix(".txt"), !stem.isEmpty,
+                      stem.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+                let url = folder.appendingPathComponent(name, isDirectory: false)
+                guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
+                      attributes[.type] as? FileAttributeType == .typeRegular,
+                      let date = attributes[.modificationDate] as? Date else { return nil }
+                return (url, date, String(stem))
+            }
+            let older = logs.sorted {
+                ($0.date, $0.number.count, $0.number) > ($1.date, $1.number.count, $1.number)
+            }.dropFirst(keptLogs)
+            for log in older {
+                if (try? fileManager.removeItem(at: log.url)) != nil { removed += 1 }
+            }
+        }
+        return removed
     }
 
     static func write(_ data: Data, to url: URL, fileManager: FileManager) throws -> Bool {

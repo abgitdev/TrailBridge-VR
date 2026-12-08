@@ -55,6 +55,7 @@ final class StringsUK: LocalizationTable {
         .modelVTOLVRModsForeignFile: "Нічого не запущено: %1$@ у папці VTOL VR належить іншому інструменту для модів, а не VTOL VR Mod Loader, і залишився без змін.\n",
         .modelVTOLVRModsWriteFailed: "Нічого не запущено: не вдалося підготувати файл VTOL VR Mod Loader %1$@ (%2$@).\n",
         .modelVTOLVRModsGamePathFailed: "Не вдалося записати %1$@ у папку VTOL VR Mod Loader (%2$@); гра однаково запускається з увімкненим Mod Loader. Цей файл читає лише Mod Manager.\n",
+        .modelVTOLVRModsLogsRemoved: "Видалено старих файлів журналу VTOL VR Mod Loader: %1$@.\n",
         .modelGameFixSeparateEyePasses: "%1$@: увімкнено малювання кожного ока окремо, щоб праве око не було чорним (OpenVRSettings.asset; початковий файл збережено поруч)\n",
         .modelGameFixCaveCraveBootConfig: "%1$@: у boot.config вимкнено графічні завдання, нативні графічні завдання та HDR (початковий файл збережено поруч)\n",
         .modelGameFixSinglePass: "%1$@: повернуто малювання обох очей за один прохід, як у самій грі (OpenVRSettings.asset; попередній файл збережено поруч)\n",

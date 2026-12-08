@@ -207,6 +207,113 @@ final class VTOLVRModLoaderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: outside), proxy)
     }
 
+    func testPreparingKeepsTheFiveNewestLogsOfEachLogFolder() throws {
+        let steam = try SteamPrefix(test: self)
+        let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
+        let loader = try installModLoader(in: steam)
+        let gameLogs = try logs(prefix: "GameLog_", count: 8, in: loader.appendingPathComponent("Logs"))
+        let queryLogs = try logs(prefix: "Log_", count: 8, in: loader.appendingPathComponent("SteamQueries/Logs"))
+        let managerLogs = try logs(prefix: "Log_", count: 6, in: loader.appendingPathComponent("Manager/Logs"))
+        let others = ["Logs/Log_1.txt", "Logs/GameLog_notes.txt", "Logs/GameLog_2.log", "Logs/GameLog_3.txt/",
+                      "Logs/keep.txt", "SteamQueries/Logs/GameLog_4.txt", "Manager/Logs/Log_.txt"]
+        try SteamPrefix.create(others, in: loader)
+        for other in others {
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 1)],
+                ofItemAtPath: loader.appendingPathComponent(other).path)
+        }
+
+        let setup = try VTOLVRModLoader.prepare(forGame: game.appendingPathComponent("VTOLVR.exe"), prefix: steam.prefix)
+
+        XCTAssertEqual(setup.removedLogs, 7)
+        XCTAssertEqual(existing(gameLogs), Array(gameLogs.prefix(5)))
+        XCTAssertEqual(existing(queryLogs), Array(queryLogs.prefix(5)))
+        XCTAssertEqual(existing(managerLogs), Array(managerLogs.prefix(5)))
+        XCTAssertTrue(others.allSatisfy { FileManager.default.fileExists(atPath: loader.appendingPathComponent($0).path) })
+        XCTAssertEqual(setup.written, ["doorstop_config.ini", "winhttp.dll", "modloaderpath.txt", "vtolvrpath.txt"])
+        XCTAssertEqual(try VTOLVRModLoader.prepare(forGame: game.appendingPathComponent("VTOLVR.exe"),
+                                                   prefix: steam.prefix).removedLogs, 0)
+    }
+
+    func testLogsOfTheSameAgeKeepTheHigherNumber() throws {
+        let steam = try SteamPrefix(test: self)
+        let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
+        let loader = try installModLoader(in: steam)
+        let folder = loader.appendingPathComponent("Logs", isDirectory: true)
+        let newer = try logs(prefix: "GameLog_", count: 4, in: folder)
+        let same = Date(timeIntervalSince1970: 1_000_000_000)
+        let tied = ["GameLog_9.txt", "GameLog_10.txt"].map { folder.appendingPathComponent($0) }
+        for file in tied {
+            try Data("log".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: same], ofItemAtPath: file.path)
+        }
+
+        let setup = try VTOLVRModLoader.prepare(forGame: game.appendingPathComponent("VTOLVR.exe"), prefix: steam.prefix)
+
+        XCTAssertEqual(setup.removedLogs, 1)
+        XCTAssertEqual(existing(newer), newer)
+        XCTAssertEqual(existing(tied), [tied[1]])
+    }
+
+    func testTrimmingLeavesLinkedLogsAndLinkedFoldersAlone() throws {
+        let steam = try SteamPrefix(test: self)
+        let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
+        let loader = try installModLoader(in: steam)
+        let gameLogs = try logs(prefix: "GameLog_", count: 8, in: loader.appendingPathComponent("Logs"))
+        let outsideLog = steam.root.appendingPathComponent("outside.txt")
+        try Data("outside".utf8).write(to: outsideLog)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                              ofItemAtPath: outsideLog.path)
+        let linkedLog = loader.appendingPathComponent("Logs/GameLog_1.txt")
+        try FileManager.default.createSymbolicLink(at: linkedLog, withDestinationURL: outsideLog)
+        let outsideFolder = steam.root.appendingPathComponent("Outside Logs", isDirectory: true)
+        let outsideLogs = try logs(prefix: "Log_", count: 8, in: outsideFolder)
+        try SteamPrefix.create(["Manager/"], in: loader)
+        try FileManager.default.createSymbolicLink(
+            at: loader.appendingPathComponent("Manager/Logs"), withDestinationURL: outsideFolder)
+        let linkedQueries = steam.root.appendingPathComponent("Linked Queries", isDirectory: true)
+        let queryLogs = try logs(prefix: "Log_", count: 8, in: linkedQueries.appendingPathComponent("Logs"))
+        try FileManager.default.createSymbolicLink(
+            at: loader.appendingPathComponent("SteamQueries"), withDestinationURL: linkedQueries)
+
+        let setup = try VTOLVRModLoader.prepare(forGame: game.appendingPathComponent("VTOLVR.exe"), prefix: steam.prefix)
+
+        XCTAssertEqual(setup.removedLogs, 3)
+        XCTAssertEqual(existing(gameLogs), Array(gameLogs.prefix(5)))
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: linkedLog.path), outsideLog.path)
+        XCTAssertEqual(try Data(contentsOf: outsideLog), Data("outside".utf8))
+        XCTAssertEqual(existing(outsideLogs), outsideLogs)
+        XCTAssertEqual(existing(queryLogs), queryLogs)
+    }
+
+    func testMissingOrEmptyLogFoldersAreFine() throws {
+        let steam = try SteamPrefix(test: self)
+        let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
+        let loader = try installModLoader(in: steam)
+        let executable = game.appendingPathComponent("VTOLVR.exe")
+
+        XCTAssertEqual(try VTOLVRModLoader.prepare(forGame: executable, prefix: steam.prefix).removedLogs, 0)
+        try SteamPrefix.create(["Logs/", "SteamQueries/Logs/"], in: loader)
+        try Data().write(to: loader.appendingPathComponent("Manager/Logs"))
+        XCTAssertEqual(try VTOLVRModLoader.prepare(forGame: executable, prefix: steam.prefix), VTOLVRModLoader.Setup())
+    }
+
+    func testAFailedTrimLeavesTheLaunchAsItIs() throws {
+        let steam = try SteamPrefix(test: self)
+        let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
+        let loader = try installModLoader(in: steam)
+        let folder = loader.appendingPathComponent("Logs", isDirectory: true)
+        let gameLogs = try logs(prefix: "GameLog_", count: 8, in: folder)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+
+        let setup = try VTOLVRModLoader.prepare(forGame: game.appendingPathComponent("VTOLVR.exe"), prefix: steam.prefix)
+
+        XCTAssertEqual(setup, VTOLVRModLoader.Setup(
+            written: ["doorstop_config.ini", "winhttp.dll", "modloaderpath.txt", "vtolvrpath.txt"]))
+        XCTAssertEqual(existing(gameLogs), gameLogs)
+    }
+
     func testAnotherToolsDoorstopIsLeftAloneAndBlocksTheModdedLaunch() throws {
         let steam = try SteamPrefix(test: self)
         let game = try steam.install(appID: "667970", folder: "VTOL VR", files: gameFiles)
@@ -415,6 +522,25 @@ final class VTOLVRModLoaderTests: XCTestCase {
         try SteamPrefix.create(files ?? loaderFiles, in: root)
         try proxy.write(to: root.appendingPathComponent("winhttp.dll"))
         return root
+    }
+
+    private func logs(prefix: String, count: Int, in folder: URL) throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let order = [3, 7, 0, 5, 1, 6, 2, 4, 8, 9].filter { $0 < count }
+        var files = [URL]()
+        for (index, age) in order.enumerated() {
+            let file = folder.appendingPathComponent("\(prefix)\(639_000_000 + index * 7).txt")
+            try Data("log".utf8).write(to: file)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSince1970: 2_000_000_000 - Double(age) * 3600)],
+                ofItemAtPath: file.path)
+            files.append(file)
+        }
+        return files.enumerated().sorted { order[$0.offset] < order[$1.offset] }.map(\.element)
+    }
+
+    private func existing(_ files: [URL]) -> [URL] {
+        files.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private func failedFile(_ error: Error) -> String? {

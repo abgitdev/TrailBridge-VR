@@ -52,6 +52,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelVTOLVRModsForeignFile
     case modelVTOLVRModsWriteFailed
     case modelVTOLVRModsGamePathFailed
+    case modelVTOLVRModsLogsRemoved
     case modelGameFixSeparateEyePasses
     case modelGameFixCaveCraveBootConfig
     case modelGameFixSinglePass

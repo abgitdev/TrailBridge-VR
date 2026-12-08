@@ -23,6 +23,9 @@ extension VTOLVRModLoader.Setup {
         if case .writeFailed(let name, let reason)? = gamePathFailure {
             lines.append(L10n.string(.modelVTOLVRModsGamePathFailed, name, reason))
         }
+        if removedLogs > 0 {
+            lines.append(L10n.string(.modelVTOLVRModsLogsRemoved, String(removedLogs)))
+        }
         return lines
     }
 }

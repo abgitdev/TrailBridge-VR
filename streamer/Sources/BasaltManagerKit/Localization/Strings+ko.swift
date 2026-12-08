@@ -55,6 +55,7 @@ final class StringsKO: LocalizationTable {
         .modelVTOLVRModsForeignFile: "아무것도 실행하지 않았어요: VTOL VR 폴더의 %1$@ 파일은 VTOL VR Mod Loader가 아닌 다른 모드 도구의 것이라 그대로 두었어요.\n",
         .modelVTOLVRModsWriteFailed: "아무것도 실행하지 않았어요: VTOL VR Mod Loader 파일 %1$@을(를) 준비하지 못했어요(%2$@).\n",
         .modelVTOLVRModsGamePathFailed: "VTOL VR Mod Loader 폴더에 %1$@을(를) 쓰지 못했어요(%2$@). 그래도 Mod Loader를 켠 채로 게임을 실행해요. 이 파일은 Mod Manager만 읽어요.\n",
+        .modelVTOLVRModsLogsRemoved: "오래된 VTOL VR Mod Loader 로그 파일을 삭제했어요: %1$@개\n",
         .modelGameFixSeparateEyePasses: "%1$@: 오른쪽 눈이 검게 나오지 않도록 두 눈을 각각 따로 그리게 설정했어요 (OpenVRSettings.asset, 원본은 옆에 보관)\n",
         .modelGameFixCaveCraveBootConfig: "%1$@: boot.config에서 그래픽 작업, 네이티브 그래픽 작업 및 HDR을 껐어요 (원본은 옆에 보관)\n",
         .modelGameFixSinglePass: "%1$@: 게임의 원래 설정대로 두 눈을 한 번에 그리도록 되돌렸어요 (OpenVRSettings.asset, 이전 파일은 옆에 보관)\n",

@@ -41,5 +41,7 @@ final class VTOLVRModSetupTests: XCTestCase {
         XCTAssertEqual(lines.first, "Set up VTOL VR Mod Loader's files as its Mod Manager does: doorstop_config.ini, winhttp.dll\n")
         XCTAssertTrue(lines.last?.hasPrefix("Could not write vtolvrpath.txt in VTOL VR Mod Loader's folder (Permission denied)") == true)
         XCTAssertTrue(lines.last?.contains("still starts with the Mod Loader enabled") == true)
+        XCTAssertEqual(VTOLVRModLoader.Setup(removedLogs: 7).logLines,
+                       ["Old VTOL VR Mod Loader log files removed: 7.\n"])
     }
 }
