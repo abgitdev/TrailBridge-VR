@@ -14,7 +14,8 @@ All notable changes to TrailBridge VR are documented here.
   launch button starts the game outside the session, which leaves the headset black.
 - The app starts a game's OpenXR launch option before its default one. Gunman Contracts - Stand
   Alone lists both on Steam, and its default option starts the game without VR.
-- OpenVR Support is set up at the first Play for the verified games that need it.
+- OpenVR Support is set up when a verified game that needs it is added to the Library, or at its
+  first Play.
 - Play is available while the game's own Steam window is open and idle; it closes Steam first.
 
 ## 0.2.6 — 2026-12-07

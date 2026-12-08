@@ -148,8 +148,9 @@ OpenComposite (GPL-3.0-or-later) comes with TrailBridge VR as its own Windows x6
 Profile…) finds game DLLs inside the profile’s managed game folder. Choose a target if several
 exist and turn the switch on; nothing is downloaded. 32-bit games are not supported. Uninstall
 OpenVR Support restores the original DLL and removes only BasaltVR-generated configuration.
-For the verified games that need OpenVR, Play sets it up by itself when the game folder holds
-exactly one 64-bit `openvr_api.dll`, unless it was turned off in OpenVR Support.
+For the verified games that need OpenVR, the app sets it up by itself when the game is added to
+the Library, or else at Play, when the game folder holds exactly one 64-bit `openvr_api.dll`,
+unless it was turned off in OpenVR Support.
 
 TrailBridge VR is published as a DMG. The app in it is signed ad hoc, not with an Apple Developer
 ID, and is not notarized. It holds the OpenXR runtime and the DXMT fork and no Wine: the app

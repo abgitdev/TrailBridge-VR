@@ -545,6 +545,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wizardProfileGuidance
     case wizardDoneGuidance
     case wizardOpenVRGuidance
+    case wizardOpenVRSetUp
     case wizardTestReminder
     case wizardCheckNameFailure
     case wizardCheckFailure

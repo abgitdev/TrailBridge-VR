@@ -103,12 +103,15 @@ and turn the switch on. Install OpenVR Support preserves the original; Uninstall
 restores it and removes only an ini starting with `; Managed by BasaltVR`. Existing user
 configuration is preserved.
 
-For a verified game that needs OpenVR, Play sets up OpenVR support by itself when the card shows
-SET UP OPENVR and the game folder holds exactly one 64-bit `openvr_api.dll`. A game with several
-such DLLs is set up by hand; 32-bit games are not supported. The session log then says "OpenVR
-support was set up for this game.", or "OpenVR support could not be set up:" with the reason, and
-the game starts either way. After OpenVR Support is turned off in the sheet, Play no longer sets it
-up by itself until it is turned on there again.
+For a verified game that needs OpenVR, the app sets up OpenVR support by itself when the game is
+added to the Library (Add Steam Game or Create Profile on a Steam card) and the game folder holds
+exactly one 64-bit `openvr_api.dll`. This works while Steam is still open: only files in the game
+folder and the environment change. If that fails or the DLL appears later, the card keeps showing
+SET UP OPENVR and Play tries again under the same conditions. A game with several such DLLs is set
+up by hand; 32-bit games are not supported. At Play the session log says "OpenVR support was set
+up for this game.", or "OpenVR support could not be set up:" with the reason, and the game starts
+either way. After OpenVR Support is turned off in the sheet, neither adding nor Play sets it up by
+itself until it is turned on there again.
 
 Every Play repairs the set-up after Steam has finished updating and writes the bundled build
 wherever OpenComposite is set up: a game DLL that Steam restored, an OpenComposite DLL from an

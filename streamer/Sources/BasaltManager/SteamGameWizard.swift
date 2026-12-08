@@ -563,9 +563,11 @@ struct SteamGameWizard: View {
             Text(L(.wizardProfileGuidance))
         case .done:
             Text(L(.wizardDoneGuidance))
-            if entry.needsOpenVR,
-               model.steamWizardGame.flatMap({ model.profile(for: $0) })
-                   .flatMap({ model.openVRBadges[$0.name] }) != .openXR {
+            let openVRBadge = model.steamWizardGame.flatMap({ model.profile(for: $0) })
+                .flatMap({ model.openVRBadges[$0.name] })
+            if entry.needsOpenVR, openVRBadge == .installed {
+                Text(L(.wizardOpenVRSetUp))
+            } else if entry.needsOpenVR, openVRBadge != .openXR {
                 Text(L(.wizardOpenVRGuidance))
             }
             Text(L(.wizardTestReminder)).foregroundStyle(TB.textSecondary)

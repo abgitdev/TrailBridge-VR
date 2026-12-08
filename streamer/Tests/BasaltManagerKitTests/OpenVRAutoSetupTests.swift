@@ -193,6 +193,57 @@ final class OpenVRAutoSetupTests: XCTestCase {
             .contains("openVRSupportTurnedOff"))
     }
 
+    func testAddingACatalogGameThatNeedsOpenVRSetsItUp() throws {
+        let (manager, dll) = try fixture(appID: Self.vtolVR)
+        try peDLL(marker: 1).write(to: dll)
+        XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager),
+                       .setUp(.installed))
+        XCTAssertEqual(try Data(contentsOf: dll), try Data(contentsOf: manager.bundledOpenCompositeURL))
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .installed)
+        XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager), .nothing)
+    }
+
+    func testAddingAGameOutsideTheCatalogOrThroughItsOwnOpenXRDoesNothing() throws {
+        for appID in ["424242", Self.electrician] {
+            let (manager, dll) = try fixture(appID: appID)
+            try peDLL(marker: 1).write(to: dll)
+            XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager), .nothing)
+            try assertUntouched(dll, manager: manager)
+        }
+        let (manager, dll) = try fixture(appID: Self.vtolVR)
+        try peDLL(marker: 1).write(to: dll)
+        let root = dll.deletingLastPathComponent().deletingLastPathComponent()
+        try Data().write(to: root.appendingPathComponent("Game.exe"))
+        let data = root.appendingPathComponent("Game_Data")
+        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        try Data("xrsdk-pre-init-library=UnityOpenXR\n".utf8).write(to: data.appendingPathComponent("boot.config"))
+        XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager), .nothing)
+        try assertUntouched(dll, manager: manager)
+    }
+
+    func testAFailedSetupWhileAddingKeepsTheProfileAndLeavesItToPlay() throws {
+        let (manager, dll) = try fixture(appID: Self.vtolVR)
+        try peDLL(marker: 1).write(to: dll)
+        try FileManager.default.removeItem(at: manager.bundledOpenCompositeURL)
+        let profile = try manager.loadProfile("game")
+        guard case .failed = OpenVRAutoSetup.afterAdding(profile, manager: manager) else {
+            return XCTFail("expected a failure")
+        }
+        XCTAssertEqual(try manager.loadProfile("game"), profile)
+        try assertUntouched(dll, manager: manager)
+        XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
+    }
+
+    func testAddingRespectsOpenVRSupportTurnedOff() throws {
+        let (manager, dll) = try fixture(appID: Self.vtolVR)
+        try peDLL(marker: 1).write(to: dll)
+        var profile = try manager.loadProfile("game")
+        profile.openVRSupportTurnedOff = true
+        try manager.saveProfile(profile)
+        XCTAssertEqual(OpenVRAutoSetup.afterAdding(profile, manager: manager), .nothing)
+        try assertUntouched(dll, manager: manager)
+    }
+
     private func autoSetup(_ manager: BottleManager) throws -> OpenVRAutoSetup.Outcome? {
         try OpenVRAutoSetup.run(profileName: "game",
                                 badge: try OpenVRBadgeState.inspect(profileName: "game", manager: manager),

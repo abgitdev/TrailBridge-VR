@@ -6,6 +6,20 @@ public enum OpenVRAutoSetup {
         case installed, installedAsRuntime
     }
 
+    public enum Adding: Equatable, Sendable {
+        case nothing, setUp(Outcome), failed(String)
+    }
+
+    public static func afterAdding(_ profile: LaunchProfile, manager: BottleManager) -> Adding {
+        guard catalogGameNeedsOpenVR(profile) else { return .nothing }
+        do {
+            let badge = try OpenVRBadgeState.inspect(profileName: profile.name, manager: manager)
+            return try run(profileName: profile.name, badge: badge, manager: manager).map(Adding.setUp) ?? .nothing
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
     public static func target(needsOpenVR: Bool, badge: OpenVRBadgeState, targets: [URL]) -> URL? {
         guard needsOpenVR, badge == .needsSetup, targets.count == 1 else { return nil }
         return targets[0]

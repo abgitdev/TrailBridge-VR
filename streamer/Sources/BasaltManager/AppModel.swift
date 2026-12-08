@@ -224,6 +224,7 @@ final class BasaltAppModel: ObservableObject {
     @Published var steamWizardError: String?
     @Published var steamWizardChecking = false
     @Published var steamWizardWorking = false
+    @Published private(set) var creatingSteamProfiles = Set<String>()
     var steamWizardPresented = false
     @Published private(set) var steamSetupActivities = [String: SteamSetupActivity]()
     @Published private(set) var steamBootstrapReady = [String: Bool]()
@@ -740,7 +741,9 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func createSteamProfile(for game: SteamGame) async {
-        guard profile(for: game) == nil else { return }
+        guard profile(for: game) == nil, !creatingSteamProfiles.contains(game.id) else { return }
+        creatingSteamProfiles.insert(game.id)
+        defer { creatingSteamProfiles.remove(game.id) }
         guard let bottle = discoveredBottles.first(where: {
             $0.id == game.bottleID && $0.managed != nil
         }), let managed = bottle.managed else {
@@ -750,8 +753,10 @@ final class BasaltAppModel: ObservableObject {
         let name = uniqueProfileName(for: "\(game.name)-\(managed.name)")
         let prefix = URL(fileURLWithPath: managed.prefixPath, isDirectory: true)
         do {
-            try manager.saveProfile(SteamInstallation.gameProfile(
-                named: name, game: game, prefix: prefix))
+            let profile = try SteamInstallation.gameProfile(named: name, game: game, prefix: prefix)
+            try manager.saveProfile(profile)
+            let manager = manager
+            _ = await Task.detached { OpenVRAutoSetup.afterAdding(profile, manager: manager) }.value
             await refresh()
         } catch {
             present(error)

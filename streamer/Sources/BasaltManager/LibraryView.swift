@@ -509,6 +509,7 @@ private struct SteamGameTile: View {
                 } label: {
                     Text(L(.libraryCreateProfile)).frame(maxWidth: .infinity)
                 }
+                .disabled(model.creatingSteamProfiles.contains(game.id))
                 .help(L(.libraryCreateProfileHelp))
                 .tourTarget(.chapter(.libraryGameAction(game.id)), onAccent: true)
             } else {
