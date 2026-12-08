@@ -602,8 +602,8 @@ private struct FolderImportProgressView: View {
             case nil:
                 EmptyView()
             }
-            if let kept = state.keptEnvironment {
-                Text(L(.folderImportEnvironmentKept, kept))
+            if let message = state.keptEnvironmentMessage {
+                Text(message)
                     .foregroundStyle(TB.textSecondary)
             }
         }

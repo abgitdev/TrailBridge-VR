@@ -135,7 +135,8 @@ struct SteamView: View {
                 }
             }
             .disabled(model.isBusy || model.sessionState.isActive
-                      || !model.steamRestarting.isEmpty || !model.steamClosing.isEmpty || model.wineStopping)
+                      || !model.steamRestarting.isEmpty || !model.steamClosing.isEmpty || model.wineStopping
+                      || model.removingEnvironments)
             // Recovery stays available while the environment's ordinary actions are disabled.
             SteamSetupProgress(model: model, bottle: bottle)
             // An open Steam window has its panel in the sign-in card above.

@@ -121,6 +121,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelNoReason
     case modelOpenSteamFirst
     case modelSteamInstallCommandExited
+    case modelSteamSignedOut
     case modelSteamDownloadCommandFailed
     case modelSteamDownloadCommandFailure
     case modelSaveHistoryFailure
@@ -457,6 +458,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case steamClose
     case steamRestart
     case steamRestarting
+    case steamSignedOut
     case steamClosing
     case steamFreezeHint
     case steamUpdateStuckTitle
@@ -598,6 +600,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case environmentDeleteQuestion
     case environmentDelete
     case environmentDeleteWarning
+    case environmentDeleteWineFailure
     case environmentRunInstaller
     case environmentDeleteMenu
     case environmentActions

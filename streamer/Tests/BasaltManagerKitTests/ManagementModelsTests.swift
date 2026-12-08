@@ -46,6 +46,106 @@ final class ManagementModelsTests: XCTestCase {
             .loggedOff)
     }
 
+    func testSteamConnectionMonitorReportsOnceAfterThreeSecondsAndClearsOnSignIn() {
+        let redactor = DiagnosticRedactor(homeDirectory: "/Users/ada", userName: "ada",
+                                          hostNames: [], volumeNames: [])
+        let previousRun = Data("[Logged On, 4, 7] ready\n".utf8)
+        let initial = previousRun + Data("[Logged Off, 0, 0] starting\n".utf8)
+        let ready = initial + Data("[Logged On, 4, 7] ready\r\n".utf8)
+        let firstOff = ready + Data("[Logged Off, 6, 0] offline\r\n".utf8)
+        let signedOut = firstOff + Data("[Logged Off, 0, 0] idle\r\n".utf8)
+        let signedInAgain = signedOut + Data("[Logged On, 4, 7] ready\n".utf8)
+        let start = Date(timeIntervalSince1970: 0)
+        var monitor = SteamConnectionMonitor()
+        XCTAssertNil(monitor.observe(initial, after: previousRun.count, now: start, redactedWith: redactor))
+        XCTAssertFalse(monitor.signedOut)
+        XCTAssertNil(monitor.observe(ready, after: previousRun.count, now: start, redactedWith: redactor))
+        XCTAssertEqual(monitor.state, .loggedOn)
+        XCTAssertNil(monitor.observe(nil, after: previousRun.count, now: start, redactedWith: redactor))
+        XCTAssertEqual(monitor.state, .waiting)
+        XCTAssertNil(monitor.observe(firstOff, after: previousRun.count, now: start, redactedWith: redactor))
+        XCTAssertEqual(monitor.state, .loggedOff)
+        for elapsed in [0, 0.5, 1, 2, 2.99] {
+            XCTAssertNil(monitor.observe(signedOut, after: previousRun.count,
+                                         now: start.addingTimeInterval(elapsed), redactedWith: redactor))
+        }
+        XCTAssertFalse(monitor.signedOut)
+        XCTAssertEqual(monitor.observe(signedOut, after: previousRun.count,
+                                       now: start.addingTimeInterval(3), redactedWith: redactor),
+                       "[Logged On, 4, 7] / [Logged Off, 6, 0]")
+        XCTAssertTrue(monitor.signedOut)
+        let later = start.addingTimeInterval(4)
+        XCTAssertNil(monitor.observe(signedOut, after: previousRun.count, now: later, redactedWith: redactor))
+        XCTAssertNil(monitor.observe(signedInAgain, after: previousRun.count, now: later, redactedWith: redactor))
+        XCTAssertFalse(monitor.signedOut)
+    }
+
+    func testSteamConnectionMonitorIgnoresBriefSignOut() {
+        let redactor = DiagnosticRedactor(homeDirectory: "/Users/ada", userName: "ada",
+                                          hostNames: [], volumeNames: [])
+        let ready = Data("[Logged On, 4, 7]\n".utf8)
+        let signedOut = ready + Data("[Logged Off, 6, 0]\n".utf8)
+        let signedInAgain = signedOut + ready
+        let start = Date(timeIntervalSince1970: 0)
+        var monitor = SteamConnectionMonitor()
+        XCTAssertNil(monitor.observe(signedOut, after: 0, now: start, redactedWith: redactor))
+        XCTAssertNil(monitor.observe(signedInAgain, after: 0, now: start.addingTimeInterval(2),
+                                     redactedWith: redactor))
+        XCTAssertNil(monitor.observe(signedInAgain, after: 0, now: start.addingTimeInterval(4),
+                                     redactedWith: redactor))
+        XCTAssertEqual(monitor.state, .loggedOn)
+        XCTAssertFalse(monitor.signedOut)
+    }
+
+    func testSteamSignOutKeepsOnlyRecognizedStatusAndShortCodes() {
+        let redactor = DiagnosticRedactor(homeDirectory: "/Users/ada", userName: "ada",
+                                          hostNames: [], volumeNames: [])
+        let ready = Data("[Logged On, 4, 7] ready\n".utf8)
+        let start = Date(timeIntervalSince1970: 0)
+        var monitor = SteamConnectionMonitor()
+        let signedOut = ready + Data("""
+            steamuser /Users/ada/Steam [Logged On, 4, 7] account=steamuser
+            76561190000000042 [Logged Off, 6, 0] steamuser /example/Steam
+            """.utf8)
+        XCTAssertNil(monitor.observe(signedOut, after: 0, now: start, redactedWith: redactor))
+        XCTAssertEqual(monitor.observe(signedOut, after: 0, now: start.addingTimeInterval(3),
+                                       redactedWith: redactor),
+                       "[Logged On, 4, 7] / [Logged Off, 6, 0]")
+
+        let unknownStatus = signedOut + Data("\n".utf8) + ready + Data("""
+            steamuser /example/Steam
+            [Logged Off, 76561190000000042, 0] /Users/ada/Steam
+            """.utf8)
+        XCTAssertNil(monitor.observe(unknownStatus, after: 0, now: start.addingTimeInterval(4),
+                                     redactedWith: redactor))
+        XCTAssertNil(monitor.observe(unknownStatus, after: 0, now: start.addingTimeInterval(7),
+                                     redactedWith: redactor))
+        XCTAssertTrue(monitor.signedOut)
+    }
+
+    func testSteamConnectionMonitorReportsSignOutBetweenPollsAfterTheLineIsWritten() {
+        let redactor = DiagnosticRedactor(homeDirectory: "/Users/ada", userName: "ada",
+                                          hostNames: [], volumeNames: [])
+        let partial = Data("[Logged On, 4, 7] ready\n[Logged Off,".utf8)
+        let complete = partial + Data(" 6, 0] offline\n".utf8)
+        let start = Date(timeIntervalSince1970: 0)
+        let written = start.addingTimeInterval(3)
+        var monitor = SteamConnectionMonitor()
+        XCTAssertNil(monitor.observe(partial, after: 0, now: start, redactedWith: redactor))
+        XCTAssertNil(monitor.observe(complete, after: 0, now: written, redactedWith: redactor))
+        XCTAssertFalse(monitor.signedOut)
+        let again = complete + Data("[Logged On, 4, 7] ready\n[Logged Off, 9, 0]\n".utf8)
+        let writtenAgain = written.addingTimeInterval(2)
+        XCTAssertNil(monitor.observe(again, after: 0, now: writtenAgain, redactedWith: redactor))
+        XCTAssertNil(monitor.observe(again, after: 0, now: written.addingTimeInterval(3), redactedWith: redactor))
+        XCTAssertFalse(monitor.signedOut)
+        XCTAssertEqual(monitor.observe(again, after: 0, now: writtenAgain.addingTimeInterval(3),
+                                       redactedWith: redactor),
+                       "[Logged On, 4, 7] / [Logged Off, 9, 0]")
+        XCTAssertNil(monitor.observe(again, after: 0, now: writtenAgain.addingTimeInterval(4),
+                                     redactedWith: redactor))
+    }
+
     func testDetectsBeatSaberAndInfersLaunchSource() throws {
         let temporary = try temporaryDirectory()
         let prefix = temporary.appendingPathComponent("prefix", isDirectory: true)

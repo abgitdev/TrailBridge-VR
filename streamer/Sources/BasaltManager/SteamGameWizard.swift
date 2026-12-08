@@ -22,7 +22,7 @@ extension BasaltAppModel {
         facts.bootstrapReady = steamBootstrapReady[bottle.id] == true
         let activity = steamSetupActivities[bottle.id]
         facts.installingSteam = activity == .installer || activity == .updating || activity == .openingSignIn || activity == .timedOut
-        facts.loggedOn = steamConnectionStates[bottle.id] == .loggedOn
+        facts.loggedOn = steamConnections[bottle.id]?.state == .loggedOn
         if let game = steamWizardGame {
             facts.gameInstalled = disk.installedAppIDs.contains(game.appID)
             facts.gameDownloading = !facts.gameInstalled && disk.downloads[game.appID] != nil
@@ -207,6 +207,7 @@ struct SteamRecoveryPanel: View {
         let trouble = model.steamTroubles[bottle.id]
         let restarting = model.steamRestarting.contains(bottle.id)
         let closing = model.steamClosing.contains(bottle.id) || run == .closing
+        let signedOut = run == .window && model.steamConnections[bottle.id]?.signedOut == true
         if running || leftover || trouble != nil || restarting || closing {
             VStack(alignment: .leading, spacing: 8) {
                 if let trouble {
@@ -226,7 +227,11 @@ struct SteamRecoveryPanel: View {
                         .font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if running && trouble == nil {
+                if signedOut {
+                    Text(L(.steamSignedOut))
+                        .font(TB.Typography.meta).foregroundStyle(TB.warningText)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if running && trouble == nil {
                     Text(L(.steamFreezeHint))
                         .font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -304,6 +309,7 @@ struct SteamGameWizard: View {
         model.isBusy || model.steamWizardWorking || model.preparingBottleName != nil
             || model.steamSetupActivities.values.contains(.openingSignIn)
             || !model.steamRestarting.isEmpty || !model.steamClosing.isEmpty || model.wineStopping
+            || model.removingEnvironments
     }
     private var canStart: Bool { !blocked && !model.sessionState.isActive }
 
@@ -555,7 +561,8 @@ struct SteamGameWizard: View {
                     model.recheckSteamConnection()
                     signInRechecked = true
                 }
-                if signInRechecked && model.steamConnectionStates[bottle.id] != .loggedOn {
+                if signInRechecked && model.steamConnections[bottle.id]?.state != .loggedOn
+                    && model.steamConnections[bottle.id]?.signedOut != true {
                     Text(L(.wizardSignInUnconfirmed)).foregroundStyle(TB.warningText)
                 }
             }

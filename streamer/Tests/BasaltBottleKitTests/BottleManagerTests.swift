@@ -13,28 +13,144 @@ final class BottleManagerTests: XCTestCase {
     }
 
     func testBottleDeletionRemovesOnlyManagedBottleAndItsProfiles() throws {
+        let fixture = try bottleDeletionFixture()
+        let outside = fixture.manager.paths.root.appendingPathComponent("preserve.dat")
+        try Data("preserve".utf8).write(to: outside)
+        XCTAssertThrowsError(try fixture.manager.deleteBottle("../Test"))
+        XCTAssertFalse(try fixture.manager.deleteUnusedBottle("Test"))
+        XCTAssertEqual(fixture.runner.calls, 0)
+        try fixture.manager.deleteBottle("Test")
+        XCTAssertEqual(fixture.runner.calls, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
+        XCTAssertTrue(try fixture.manager.listProfiles().isEmpty)
+        XCTAssertEqual(try String(contentsOf: outside), "preserve")
+    }
+
+    func testBottleDeletionKeepsEnvironmentAndProfilesWhenWineSurvives() throws {
+        let fixture = try bottleDeletionFixture()
+        fixture.runner.result = CommandOutput(status: 1, output: "permission denied")
+        fixture.processes.running = [BottleProcess(
+            pid: 42, uid: 501, realUID: 501,
+            executable: fixture.directory.appendingPathComponent("engine/bin/wine").path,
+            startSeconds: 1, startMicroseconds: 1)]
+        fixture.processes.ignoreTerm = [42]
+        fixture.processes.ignoreKill = [42]
+
+        XCTAssertThrowsError(try fixture.manager.deleteBottle("Test")) {
+            XCTAssertTrue($0 is BottleRemovalStopFailure)
+        }
+        XCTAssertEqual(fixture.runner.calls, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.directory.path))
+        XCTAssertEqual(try fixture.manager.listProfiles().map(\.name), ["game"])
+
+        XCTAssertEqual(fixture.manager.terminateAllBottleProcesses().map(\.bottle), ["Test"])
+
+        try Data("{}".utf8).write(to: fixture.directory.appendingPathComponent("bottle.json"))
+        let damaged = try XCTUnwrap(try fixture.manager.listDamagedBottles().first)
+        XCTAssertThrowsError(try fixture.manager.removeDamaged(damaged, trash: { _ in
+            XCTFail("The environment and profiles must stay in place")
+        })) {
+            XCTAssertTrue($0 is BottleRemovalStopFailure)
+        }
+        XCTAssertEqual(fixture.runner.calls, 3)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.directory.path))
+        XCTAssertEqual(try fixture.manager.listProfiles().map(\.name), ["game"])
+    }
+
+    func testBottleDeletionWithMissingSharedWineserver() throws {
+        for kind in [BottleEngineKind.whisky, .gptk] {
+            let fixture = try bottleDeletionFixture(engineKind: kind)
+            try FileManager.default.removeItem(at: fixture.wineserver)
+            XCTAssertThrowsError(try fixture.manager.loadBottle("Test"))
+
+            try fixture.manager.deleteBottle("Test")
+
+            XCTAssertEqual(fixture.runner.calls, 0)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
+            XCTAssertTrue(try fixture.manager.listProfiles().isEmpty)
+        }
+    }
+
+    func testBottleDeletionLeavesLinkedPrefixTargetAlone() throws {
+        let fixture = try bottleDeletionFixture()
+        let prefix = fixture.directory.appendingPathComponent("prefix")
+        let target = try temporaryDirectory()
+        let file = target.appendingPathComponent("system.reg")
+        try Data("preserve".utf8).write(to: file)
+        try FileManager.default.removeItem(at: prefix)
+        try FileManager.default.createSymbolicLink(at: prefix, withDestinationURL: target)
+        var profile = try fixture.manager.loadProfile("game")
+        profile.openCompositeRuntimeArchitecture = .x64
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(profile).write(to: fixture.manager.paths.profileFile("game"))
+        XCTAssertThrowsError(try fixture.manager.loadBottle("Test"))
+
+        try fixture.manager.deleteBottle("Test")
+
+        XCTAssertEqual(fixture.runner.calls, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
+        XCTAssertTrue(try fixture.manager.listProfiles().isEmpty)
+        XCTAssertEqual(try String(contentsOf: file), "preserve")
+    }
+
+    func testDamagedBottleWithoutPrivateEngineMovesToTrash() throws {
+        let fixture = try bottleDeletionFixture(engineKind: .whisky)
+        try Data("{}".utf8).write(to: fixture.directory.appendingPathComponent("bottle.json"))
+        let damaged = try XCTUnwrap(try fixture.manager.listDamagedBottles().first)
+        let trash = try temporaryDirectory()
+
+        try fixture.manager.removeDamaged(damaged, trash: {
+            try FileManager.default.moveItem(at: $0, to: trash.appendingPathComponent($0.lastPathComponent))
+        })
+
+        XCTAssertEqual(fixture.runner.calls, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
+        XCTAssertTrue(try fixture.manager.listProfiles().isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path).sorted(),
+                       ["Test", "game.json"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.wineserver.path))
+    }
+
+    private func bottleDeletionFixture(engineKind: BottleEngineKind = .pinned) throws -> (
+        manager: BottleManager, directory: URL, runner: BottleDeletionRunner,
+        processes: FakeBottleProcessAccess, wineserver: URL
+    ) {
         let root = try temporaryDirectory()
-        let manager = BottleManager(root: root, repoRoot: root)
+        let runner = BottleDeletionRunner()
+        let processes = FakeBottleProcessAccess()
+        let manager = BottleManager(root: root, repoRoot: root, runner: runner, processAccess: processes)
         try manager.prepare()
         let directory = try manager.paths.bottleDirectory("Test")
         let prefix = directory.appendingPathComponent("prefix")
-        let engine = directory.appendingPathComponent("engine")
+        let engine = (engineKind == .pinned ? directory : root).appendingPathComponent("engine")
         let wine = engine.appendingPathComponent("bin/wine")
+        let wineserver = engine.appendingPathComponent("bin/wineserver")
+        let profile = try manager.paths.profileFile("game")
         try FileManager.default.createDirectory(at: prefix, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: wine.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let bottle = ManagedBottle(name: "Test", engine: BottleEngine(id: "fixture", kind: .pinned,
-            wineBinary: wine, wineserverBinary: engine.appendingPathComponent("bin/wineserver"),
+        try Data().write(to: wineserver)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wineserver.path)
+        let bottle = ManagedBottle(name: "Test", engine: BottleEngine(id: "fixture", kind: engineKind,
+            wineBinary: wine, wineserverBinary: wineserver,
             root: engine, supportsBasaltDXMT: true), prefix: prefix, engineRoot: engine, wineBinary: wine)
-        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(bottle).write(to: directory.appendingPathComponent("bottle.json"))
-        try manager.saveProfile(LaunchProfile(name: "game", bottleName: "Test", source: .direct, executable: "game.exe"))
-        let outside = root.appendingPathComponent("preserve.dat")
-        try Data("preserve".utf8).write(to: outside)
-        XCTAssertThrowsError(try manager.deleteBottle("../Test"))
-        try manager.deleteBottle("Test")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-        XCTAssertTrue(try manager.listProfiles().isEmpty)
-        XCTAssertEqual(try String(contentsOf: outside), "preserve")
+        var game = LaunchProfile(name: "game", bottleName: "Test", source: .direct, executable: "game.exe")
+        if engineKind != .pinned { game.openCompositeRuntimeArchitecture = .x64 }
+        try encoder.encode(game).write(to: profile)
+        runner.check = { executable, arguments, environment, timeout in
+            XCTAssertTrue(FileManager.default.fileExists(atPath: prefix.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: profile.path))
+            XCTAssertEqual(executable.resolvingSymlinksInPath().path, wineserver.resolvingSymlinksInPath().path)
+            XCTAssertEqual(arguments, ["--kill", "--wait"])
+            let commandPrefix = try XCTUnwrap(environment["WINEPREFIX"])
+            XCTAssertEqual(URL(fileURLWithPath: commandPrefix).resolvingSymlinksInPath().path,
+                           prefix.resolvingSymlinksInPath().path)
+            XCTAssertEqual(timeout, BottleManager.wineStopLimit)
+        }
+        return (manager, directory, runner, processes, wineserver)
     }
 
     func testCrashDialogPolicyRunsOnceAndRetriesAfterFailure() throws {
@@ -1008,12 +1124,22 @@ final class BottleManagerTests: XCTestCase {
             at: fork.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data([1]).write(to: fork)
 
+        let processes = FakeBottleProcessAccess()
         let manager = BottleManager(
-            root: temporary.appendingPathComponent("data"), repoRoot: temporary)
+            root: temporary.appendingPathComponent("data"), repoRoot: temporary, processAccess: processes)
         let directory = try manager.paths.bottleDirectory("Broken")
+        processes.running = [BottleProcess(
+            pid: 42, uid: 501, realUID: 501,
+            executable: directory.appendingPathComponent("engine/bin/wine").path,
+            startSeconds: 1, startMicroseconds: 1)]
+        processes.ignoreTerm = [42]
+        processes.ignoreKill = [42]
 
         XCTAssertThrowsError(try manager.createBottle(
-            name: "Broken", engineID: BottleEngineDiscovery.pinnedDXMTEngineID))
+            name: "Broken", engineID: BottleEngineDiscovery.pinnedDXMTEngineID)) {
+            XCTAssertEqual($0 as? BottleToolError, BottleToolError("wineboot failed for 'Broken': "))
+        }
+        XCTAssertEqual(processes.signals.map(\.0), [42, 42])
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
         XCTAssertEqual(try manager.listBottles().count, 0)
 
@@ -1327,6 +1453,25 @@ final class BottleManagerTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
+    }
+}
+
+private final class BottleDeletionRunner: BottleCommandRunning, @unchecked Sendable {
+    var result = CommandOutput(status: 0, output: "")
+    var calls = 0
+    var check: ((URL, [String], [String: String], TimeInterval) throws -> Void)?
+
+    func run(executable: URL, arguments: [String], environment: [String: String],
+             currentDirectory: URL?, timeout: TimeInterval) throws -> CommandOutput {
+        calls += 1
+        try check?(executable, arguments, environment, timeout)
+        return result
+    }
+
+    func run(executable: URL, arguments: [String], environment: [String: String],
+             currentDirectory: URL?) throws -> CommandOutput {
+        XCTFail("Expected a bounded shutdown")
+        return result
     }
 }
 

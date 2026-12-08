@@ -7,6 +7,11 @@ public struct BottleToolError: LocalizedError, Equatable {
     public var errorDescription: String? { message }
 }
 
+public struct BottleRemovalStopFailure: LocalizedError {
+    public init() {}
+    public var errorDescription: String? { "The environment could not be removed because Wine could not be stopped." }
+}
+
 public enum BottleEngineKind: String, Codable, CaseIterable, Sendable {
     case pinned
     case whisky
@@ -662,6 +667,7 @@ public final class BottleManager: @unchecked Sendable {
               (try? fileManager.destinationOfSymbolicLink(atPath: directory.path)) == nil else {
             throw BottleToolError("Refusing to remove a bottle outside the managed folder")
         }
+        try stopBeforeRemovingBottle(at: directory, bottle: nil)
         for profile in try listProfiles() where profile.bottleName == item.name {
             try trash(try paths.profileFile(profile.name))
         }
@@ -685,6 +691,10 @@ public final class BottleManager: @unchecked Sendable {
     }
 
     public func loadBottle(_ name: String) throws -> ManagedBottle {
+        try loadBottle(name, forRemoval: false)
+    }
+
+    private func loadBottle(_ name: String, forRemoval: Bool) throws -> ManagedBottle {
         let metadata = try paths.bottleMetadata(name)
         let stored: ManagedBottle
         switch contents(ManagedBottle.self, of: metadata) {
@@ -713,7 +723,8 @@ public final class BottleManager: @unchecked Sendable {
             throw BottleToolError("Bottle '\(name)' metadata does not match its managed directory")
         }
         let resolvedRoot = paths.root.resolvingSymlinksInPath()
-        guard prefix.resolvingSymlinksInPath().path.hasPrefix(
+        guard (forRemoval && (try? fileManager.destinationOfSymbolicLink(atPath: prefix.path)) != nil)
+                || prefix.resolvingSymlinksInPath().path.hasPrefix(
                 resolvedRoot.path + "/") else {
             throw BottleToolError("Bottle '\(name)' prefix resolves outside the managed root")
         }
@@ -733,6 +744,9 @@ public final class BottleManager: @unchecked Sendable {
                 $0.id == bottle.engineID && $0.kind == bottle.engineKind
             }), discovered.root.standardizedFileURL == engineRoot,
                discovered.wineBinary.standardizedFileURL == wine else {
+                if forRemoval, !fileManager.fileExists(atPath: Self.wineserver(forWine: wine).path) {
+                    return bottle
+                }
                 throw BottleToolError(
                     "Bottle '\(name)' shared \(bottle.engineKind.rawValue) engine is no longer available")
             }
@@ -870,22 +884,27 @@ public final class BottleManager: @unchecked Sendable {
             return bottle
         }
 
-        let bootBinary = selectedEngineRoot.appendingPathComponent("bin/wineboot")
-        let boot: CommandOutput
-        if fileManager.isExecutableFile(atPath: bootBinary.path) {
-            boot = try bottleCommand(
-                bottle: bottle, executable: bootBinary, arguments: ["-u"],
-                extraEnvironment: [:])
-        } else {
-            boot = try wineCommand(
-                bottle: bottle, arguments: ["wineboot", "-u"],
-                extraEnvironment: [:])
+        do {
+            let bootBinary = selectedEngineRoot.appendingPathComponent("bin/wineboot")
+            let boot: CommandOutput
+            if fileManager.isExecutableFile(atPath: bootBinary.path) {
+                boot = try bottleCommand(
+                    bottle: bottle, executable: bootBinary, arguments: ["-u"],
+                    extraEnvironment: [:])
+            } else {
+                boot = try wineCommand(
+                    bottle: bottle, arguments: ["wineboot", "-u"],
+                    extraEnvironment: [:])
+            }
+            guard boot.status == 0 else {
+                throw BottleToolError("wineboot failed for '\(name)': \(boot.trimmedOutput)")
+            }
+            bottle = try loadBottle(name)
+            try suppressCrashDialogs(in: name)
+        } catch {
+            try? stopBeforeRemovingBottle(at: directory, bottle: bottle)
+            throw error
         }
-        guard boot.status == 0 else {
-            throw BottleToolError("wineboot failed for '\(name)': \(boot.trimmedOutput)")
-        }
-        bottle = try loadBottle(name)
-        try suppressCrashDialogs(in: name)
         created = true
         return bottle
     }
@@ -1365,20 +1384,43 @@ public final class BottleManager: @unchecked Sendable {
                 damaged.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
     }
 
+    public func deleteUnusedBottle(_ name: String) throws -> Bool {
+        try deleteBottle(name, onlyIfUnused: true)
+    }
+
     public func deleteBottle(_ name: String) throws {
+        _ = try deleteBottle(name, onlyIfUnused: false)
+    }
+
+    private func deleteBottle(_ name: String, onlyIfUnused: Bool) throws -> Bool {
         let directory = try paths.bottleDirectory(name)
-        let bottle = try loadBottle(name)
+        let bottle = try loadBottle(name, forRemoval: true)
         let prefix = URL(fileURLWithPath: bottle.prefixPath).standardizedFileURL
         guard prefix.path.hasPrefix(directory.path + "/"),
               directory.resolvingSymlinksInPath().path.hasPrefix(paths.bottles.resolvingSymlinksInPath().path + "/"),
               (try? fileManager.destinationOfSymbolicLink(atPath: directory.path)) == nil else {
             throw BottleToolError("Refusing to delete a bottle outside the managed folder")
         }
-        for profile in try listProfiles() where profile.bottleName == name { try deleteProfile(profile.name) }
+        if onlyIfUnused, try listProfiles().contains(where: { $0.bottleName == name }) { return false }
+        try stopBeforeRemovingBottle(at: directory, bottle: bottle)
+        let profiles = try listProfiles().filter { $0.bottleName == name }
+        if onlyIfUnused, !profiles.isEmpty { return false }
+        let hasLinkedPrefix = (try? fileManager.destinationOfSymbolicLink(atPath: prefix.path)) != nil
+        let wine = URL(fileURLWithPath: bottle.wineBinaryPath)
+        let hasMissingSharedServer = bottle.engineKind != .pinned
+            && !fileManager.fileExists(atPath: Self.wineserver(forWine: wine).path)
+        for profile in profiles {
+            try deleteProfile(profile.name, restoreOpenComposite: !hasLinkedPrefix && !hasMissingSharedServer)
+        }
         try fileManager.removeItem(at: directory)
+        return true
     }
 
     public func deleteProfile(_ name: String) throws {
+        try deleteProfile(name, restoreOpenComposite: true)
+    }
+
+    private func deleteProfile(_ name: String, restoreOpenComposite: Bool) throws {
         let file = try paths.profileFile(name)
         guard paths.contains(file) else {
             throw BottleToolError("Refusing to delete a profile outside the managed root")
@@ -1386,7 +1428,7 @@ public final class BottleManager: @unchecked Sendable {
         guard fileManager.fileExists(atPath: file.path) else {
             throw BottleToolError("Launch profile '\(name)' does not exist")
         }
-        if (try? loadProfile(name))?.openCompositeRuntimeArchitecture != nil {
+        if restoreOpenComposite, (try? loadProfile(name))?.openCompositeRuntimeArchitecture != nil {
             try uninstallOpenComposite(profileName: name)
         }
         try fileManager.removeItem(at: file)
@@ -2108,11 +2150,15 @@ public final class BottleManager: @unchecked Sendable {
     /// A command scoped to a bottle without needing a launch profile.
     public func prefixCommand(forBottle name: String) throws -> BottleLaunchCommand {
         let bottle = try loadBottle(name)
-        return BottleLaunchCommand(
-            executable: URL(fileURLWithPath: bottle.wineBinaryPath),
+        return Self.prefixCommand(wine: URL(fileURLWithPath: bottle.wineBinaryPath), prefix: bottle.prefixPath)
+    }
+
+    private static func prefixCommand(wine: URL, prefix: String) -> BottleLaunchCommand {
+        BottleLaunchCommand(
+            executable: wine,
             arguments: [],
             environment: [
-                "WINEPREFIX": bottle.prefixPath,
+                "WINEPREFIX": prefix,
                 "WINEARCH": "win64",
                 "WINEDEBUG": "-all",
             ],
@@ -2136,6 +2182,32 @@ public final class BottleManager: @unchecked Sendable {
         return failures
     }
 
+    private func stopBeforeRemovingBottle(at directory: URL, bottle: ManagedBottle?) throws {
+        let prefix = directory.appendingPathComponent("prefix", isDirectory: true)
+        guard (try? fileManager.destinationOfSymbolicLink(atPath: prefix.path)) == nil else { return }
+        let wine: URL
+        if let bottle, bottle.engineKind != .pinned {
+            wine = URL(fileURLWithPath: bottle.wineBinaryPath)
+        } else {
+            let engine = directory.appendingPathComponent("engine", isDirectory: true)
+            let resolvedEngine = engine.resolvingSymlinksInPath()
+            wine = engine.appendingPathComponent("bin/wine")
+            guard resolvedEngine.path == directory.resolvingSymlinksInPath().appendingPathComponent("engine").path,
+                  Self.wineserver(forWine: wine).resolvingSymlinksInPath().path.hasPrefix(resolvedEngine.path + "/")
+            else { return }
+        }
+        let server = Self.wineserver(forWine: wine)
+        guard fileManager.fileExists(atPath: server.path) else { return }
+        do { try terminateBottleProcesses(launchedWith: Self.prefixCommand(wine: wine, prefix: prefix.path)) }
+        catch {
+            if fileManager.fileExists(atPath: server.path) { throw BottleRemovalStopFailure() }
+        }
+    }
+
+    private static func wineserver(forWine wine: URL) -> URL {
+        wine.deletingLastPathComponent().appendingPathComponent("wineserver")
+    }
+
     /// Stops every Wine process owned by the prefix used for `command`.
     ///
     /// Terminating the direct `Process` returned by Foundation is not enough:
@@ -2152,8 +2224,7 @@ public final class BottleManager: @unchecked Sendable {
             throw BottleToolError(
                 "Cannot clean up Wine processes without a WINEPREFIX")
         }
-        let wineserver = command.executable.deletingLastPathComponent()
-            .appendingPathComponent("wineserver")
+        let wineserver = Self.wineserver(forWine: command.executable)
         var result = CommandOutput(status: 0, output: "")
         var failure: Error?
         do {

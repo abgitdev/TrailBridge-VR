@@ -186,7 +186,7 @@ private struct BottleRow: View {
                 Button(L(.environmentRunInstaller)) { chooseInstaller() }
                 Divider()
                 Button(L(.environmentDeleteMenu), role: .destructive) { confirmingDeletion = true }
-                    .disabled(model.sessionState.isActive || model.isBusy || isImportTarget)
+                    .disabled(model.sessionState.isActive || model.isBusy || isImportTarget || model.removingEnvironments)
             }
         } label: {
             Image(systemName: "ellipsis")

@@ -234,7 +234,7 @@ final class BasaltAppModel: ObservableObject {
     }
     @Published private(set) var steamSetupActivities = [String: SteamSetupActivity]()
     @Published private(set) var steamBootstrapReady = [String: Bool]()
-    @Published private(set) var steamConnectionStates = [String: SteamConnectionState]()
+    @Published private(set) var steamConnections = [String: SteamConnectionMonitor]()
     @Published private(set) var steamIdleEnvironments = Set<String>()
     /// What went wrong with Steam in an environment, shown next to
     /// "Restart Steam" and "Close Steam".
@@ -312,6 +312,7 @@ final class BasaltAppModel: ObservableObject {
     /// Wine is being stopped: nothing new may start in the meantime, so the
     /// buttons that would start something wait (`launchUtility` refuses it).
     @Published private(set) var wineStopping = false
+    @Published private(set) var removingEnvironments = false
     /// The note in the data folder about the session this app is running,
     /// for the next start in case this one never gets to stop it.
     private var sessionMarker: (store: SessionMarkerStore, marker: SessionMarker)?
@@ -697,6 +698,7 @@ final class BasaltAppModel: ObservableObject {
 
     @discardableResult
     func createBottle(name: String, engineID: String) async -> Bool {
+        guard !removingEnvironments else { return false }
         let manager = manager
         return await runBottleTask {
             _ = try manager.createBottle(name: name, engineID: engineID)
@@ -704,7 +706,7 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func prepareBottle(_ name: String) async {
-        guard preparingBottleName == nil else { return }
+        guard preparingBottleName == nil, !removingEnvironments else { return }
         preparingBottleName = name
         defer { preparingBottleName = nil }
         let manager = manager
@@ -715,7 +717,7 @@ final class BasaltAppModel: ObservableObject {
 
     @discardableResult
     func importBottle(_ bottle: DiscoveredBottle, as name: String) async -> Bool {
-        guard !bottle.isManaged else { return false }
+        guard !bottle.isManaged, !removingEnvironments else { return false }
         guard let engine = engines.first(where: { $0.supportsBasaltDXMT }) else {
             alertMessage = wineDownloadOffered ? wineDownloadGuidance
                 : L10n.string(.modelImportNeedsEngine)
@@ -886,10 +888,9 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func deleteBottle(_ name: String) async {
-        guard !sessionState.isActive, !isBusy else { return }
         let manager = manager
         let removedProfiles = profiles.filter { $0.bottleName == name }.map(\.name)
-        guard await runBottleTask({ try manager.deleteBottle(name) }) else { return }
+        guard await runEnvironmentRemoval({ try manager.deleteBottle(name) }) else { return }
         // A bottle recreated later gets the same profile names; it must not
         // inherit the deleted profiles' own stream settings.
         for profile in removedProfiles { profileSettings[profile] = nil }
@@ -920,9 +921,19 @@ final class BasaltAppModel: ObservableObject {
     /// Trash: the environment's whole folder with the profiles of its
     /// games, or the profile's one file.
     func removeDamaged(_ item: DamagedItem) async {
-        guard !sessionState.isActive, !isBusy, !isImportingGameFolder else { return }
         let manager = manager
-        await runBottleTask { try manager.removeDamaged(item) }
+        await runEnvironmentRemoval { try manager.removeDamaged(item) }
+    }
+
+    @discardableResult
+    private func runEnvironmentRemoval(_ operation: @escaping @Sendable () throws -> Void) async -> Bool {
+        guard !sessionState.isActive, activeLaunchID == nil,
+              !isBusy, !isImportingGameFolder, !removingEnvironments else { return false }
+        removingEnvironments = true
+        defer { removingEnvironments = false }
+        while let shutdown = wineShutdown { await shutdown.task.value }
+        await cleanUpLeftoverSession()
+        return await runBottleTask(operation)
     }
 
     func streamSettings(for profile: String) -> StreamLaunchSettings {
@@ -1146,7 +1157,7 @@ final class BasaltAppModel: ObservableObject {
     }
 
     private func useDataFolder(_ verdict: DataFolderVerdict) async {
-        guard !sessionState.isActive else {
+        guard !sessionState.isActive, !removingEnvironments else {
             alertMessage = L10n.string(.modelStopBeforeDataChange)
             return
         }
@@ -1157,7 +1168,7 @@ final class BasaltAppModel: ObservableObject {
         // its resolved path, as after any start.
         let chosen = verdict.folder
         let folder = await Task.detached { DataFolderStart.resolved(chosen) }.value
-        guard dataFolderCheckID == id, !sessionState.isActive else { return }
+        guard dataFolderCheckID == id, !sessionState.isActive, !removingEnvironments else { return }
         let changed = folder.path != dataRoot.path
         // A Wine download into the old folder stops and cleans up there.
         if changed {
@@ -1188,7 +1199,7 @@ final class BasaltAppModel: ObservableObject {
 
     func launchSteam(in bottle: DiscoveredBottle, launching appID: String? = nil) {
         do {
-            guard !sessionState.isActive, wineShutdown == nil else {
+            guard !sessionState.isActive, wineShutdown == nil, !removingEnvironments else {
                 throw BottleToolError(L10n.string(.modelWaitForSessionStop))
             }
             let offset = Self.fileSize(at: SteamInstallation.connectionLogURL(in: bottle.prefix)) ?? 0
@@ -1248,7 +1259,7 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func installSteam(in bottle: DiscoveredBottle) async {
-        guard let managed = bottle.managed, !isBusy, !sessionState.isActive else { return }
+        guard let managed = bottle.managed, !isBusy, !sessionState.isActive, !removingEnvironments else { return }
         isBusy = true
         defer { isBusy = false }
         do {
@@ -1493,7 +1504,8 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func playStart(forProfile profileName: String) -> PlayStart {
-        PlayStart.decide(
+        guard !removingEnvironments else { return .unavailable }
+        return PlayStart.decide(
             session: playSession, steamSetupEnvironment: steamSetupEnvironment,
             environments: discoveredBottles.map(\.name),
             gameEnvironment: profiles.first { $0.name == profileName }?.bottleName,
@@ -1931,7 +1943,7 @@ final class BasaltAppModel: ObservableObject {
         steamConnectionWatch?.cancel()
         steamConnectionWatch = nil
         steamConnectionObservation = nil
-        steamConnectionStates = [:]
+        steamConnections = [:]
         if !steamIdleEnvironments.isEmpty { steamIdleEnvironments = [] }
         // Both are about a Steam that runs; a failed stop is reported anew.
         steamTroubles = steamTroubles.filter { if case .stopFailed = $0.value { true } else { false } }
@@ -2259,8 +2271,13 @@ final class BasaltAppModel: ObservableObject {
             isBusy = false
             return true
         } catch {
-            alertMessage = await dataFolderHasGone()
-                ? L10n.string(.dataFolderDiskNotConnected) : error.localizedDescription
+            if await dataFolderHasGone() {
+                alertMessage = L10n.string(.dataFolderDiskNotConnected)
+            } else if error is BottleRemovalStopFailure {
+                alertMessage = L10n.string(.environmentDeleteWineFailure)
+            } else {
+                alertMessage = error.localizedDescription
+            }
             isBusy = false
             return false
         }
@@ -2366,7 +2383,7 @@ final class BasaltAppModel: ObservableObject {
     private func launchUtility(_ command: BottleLaunchCommand, label: String,
                                waitsForBottle: Bool = false,
                                steamInstaller: DiscoveredBottle? = nil) throws -> UUID {
-        guard !sessionState.isActive else {
+        guard !sessionState.isActive, !removingEnvironments else {
             throw BottleToolError(L10n.string(.modelStopCurrentSession))
         }
         guard wineShutdown == nil else {
@@ -2687,7 +2704,7 @@ final class BasaltAppModel: ObservableObject {
         stop()
         if let shutdown = wineShutdown { await shutdown.task.value }
         // Something started meanwhile is not replaced.
-        guard !sessionState.isActive, wineShutdown == nil else { return }
+        guard !sessionState.isActive, wineShutdown == nil, !removingEnvironments else { return }
         if wineShutdownFailed {
             steamTroubles[bottle.id] = .stopFailed(wineShutdownError ?? L10n.string(.modelNoReason))
             return
@@ -2701,7 +2718,8 @@ final class BasaltAppModel: ObservableObject {
     /// this app runs Steam there or it was left behind. Both stops are
     /// bounded and end in a forced one (`BottleManager.wineStopLimit`).
     func closeSteam(in bottle: DiscoveredBottle) async {
-        guard !steamClosing.contains(bottle.id), !steamRestarting.contains(bottle.id) else { return }
+        guard !removingEnvironments, !steamClosing.contains(bottle.id),
+              !steamRestarting.contains(bottle.id) else { return }
         steamTroubles[bottle.id] = nil
         switch steamRun(in: bottle) {
         case .setup, .window, .game:
@@ -2818,7 +2836,7 @@ final class BasaltAppModel: ObservableObject {
 
     private func observeSteamConnection(in bottle: DiscoveredBottle, after offset: Int, sessionID: UUID,
                                         launchedApp: Bool) {
-        steamConnectionStates[bottle.id] = .waiting
+        steamConnections[bottle.id] = SteamConnectionMonitor()
         if steamIdleEnvironments.contains(bottle.name) { steamIdleEnvironments.remove(bottle.name) }
         steamConnectionObservation = (bottle, offset, sessionID, launchedApp)
         steamConnectionWatch?.cancel()
@@ -2833,20 +2851,23 @@ final class BasaltAppModel: ObservableObject {
     }
 
     func recheckSteamConnection() {
-        guard let observation = steamConnectionObservation, utilitySessionID == observation.sessionID else { return }
+        guard let observation = steamConnectionObservation, utilitySessionID == observation.sessionID,
+              steamRun(in: observation.bottle) == .window,
+              var connection = steamConnections[observation.bottle.id] else { return }
         let log = SteamInstallation.connectionLogURL(in: observation.bottle.prefix)
-        let state = (try? Data(contentsOf: log)).map {
-            SteamConnectionLog.state(in: $0, after: observation.offset)
-        } ?? .waiting
-        if steamConnectionStates[observation.bottle.id] != state {
-            steamConnectionStates[observation.bottle.id] = state
+        let redactor = DiagnosticRedactor(dataFolder: dataRoot.path, appFolder: repoRoot.path)
+        let signOut = connection.observe(try? Data(contentsOf: log), after: observation.offset, now: Date(),
+                                         redactedWith: redactor)
+        if connection != steamConnections[observation.bottle.id] {
+            steamConnections[observation.bottle.id] = connection
         }
+        if let signOut { appendLog(L10n.string(.modelSteamSignedOut, signOut)) }
     }
 
     func requestSteamGameInstall(appID: String, in bottle: DiscoveredBottle) {
         do {
             guard steamConnectionObservation?.bottle.id == bottle.id,
-                  steamConnectionStates[bottle.id] == .loggedOn,
+                  steamConnections[bottle.id]?.state == .loggedOn,
                   let sessionID = utilitySessionID else {
                 throw BottleToolError(L10n.string(.modelOpenSteamFirst))
             }
@@ -3145,6 +3166,7 @@ struct GameFolderImport: Equatable {
     enum Failure: Error, Equatable {
         case sessionActive
         case wineStopping
+        case environmentRemoval
         case needsSetup
         case environmentName(GameFolderEnvironmentNameProblem)
         case refusal(GameFolderRefusal)
@@ -3155,6 +3177,7 @@ struct GameFolderImport: Equatable {
             switch self {
             case .sessionActive: L10n.string(.folderImportStopSession)
             case .wineStopping: L10n.string(.modelWineStillStopping)
+            case .environmentRemoval: L10n.string(.environmentDeleteWineFailure)
             case .needsSetup: L10n.string(.folderImportNeedsSetup)
             case .environmentName(let problem): problem.message(for: environment)
             case .refusal(let refusal): refusal.message
@@ -3185,6 +3208,13 @@ struct GameFolderImport: Equatable {
     /// The new environment when it stayed after a failure or a cancellation:
     /// removing it failed, or a profile names it.
     var keptEnvironment: String?
+    var environmentRemovalFailed = false
+
+    var keptEnvironmentMessage: String? {
+        guard let keptEnvironment else { return nil }
+        let message = L10n.string(.folderImportEnvironmentKept, keptEnvironment)
+        return environmentRemovalFailed ? message + "\n" + L10n.string(.environmentDeleteWineFailure) : message
+    }
 
     var isRunning: Bool { outcome == nil }
 
@@ -3197,8 +3227,8 @@ struct GameFolderImport: Equatable {
         case .cancelled?: text = L10n.string(.folderImportCancelled)
         case .failed(let failure)?: text = failure.message(environment: environment)
         }
-        guard let keptEnvironment else { return text }
-        return text + "\n" + L10n.string(.folderImportEnvironmentKept, keptEnvironment)
+        guard let keptEnvironmentMessage else { return text }
+        return text + "\n" + keptEnvironmentMessage
     }
 }
 
@@ -3236,6 +3266,7 @@ extension BasaltAppModel {
     /// before it creates anything, against the disk as it is then.
     var gameFolderImportBlocker: GameFolderImport.Failure? {
         if sessionState.isActive { return .sessionActive }
+        if removingEnvironments { return .wineStopping }
         if !engines.contains(where: { $0.kind == .pinned && $0.supportsBasaltDXMT }) {
             return .needsSetup
         }
@@ -3264,7 +3295,7 @@ extension BasaltAppModel {
             endGameFolderImport(id, .failed(.sessionActive))
             return
         }
-        if wineShutdown != nil {
+        if wineShutdown != nil || removingEnvironments {
             endGameFolderImport(id, .failed(.wineStopping))
             return
         }
@@ -3334,14 +3365,21 @@ extension BasaltAppModel {
         } catch {
             let outcome = Self.gameFolderImportOutcome(for: error)
             var kept: String?
+            var removalFailed = false
             if created {
-                let removed = await Task.detached {
-                    Self.removeGameFolderImportEnvironment(environment, manager: manager)
-                }.value
-                if !removed { kept = environment }
+                do {
+                    let removed = try await Task.detached { try manager.deleteUnusedBottle(environment) }.value
+                    if !removed { kept = environment }
+                } catch {
+                    kept = environment
+                    removalFailed = error is BottleRemovalStopFailure
+                }
+                await refresh()
+            } else if error is BottleRemovalStopFailure {
+                kept = environment
                 await refresh()
             }
-            endGameFolderImport(id, outcome, keptEnvironment: kept)
+            endGameFolderImport(id, outcome, keptEnvironment: kept, environmentRemovalFailed: removalFailed)
         }
     }
 
@@ -3369,11 +3407,12 @@ extension BasaltAppModel {
     /// see that there, so the outcome becomes an alert instead, unless the
     /// game was added: its tile in the Library says so.
     private func endGameFolderImport(_ id: UUID, _ outcome: GameFolderImport.Outcome,
-                                     keptEnvironment: String? = nil) {
+                                     keptEnvironment: String? = nil, environmentRemovalFailed: Bool = false) {
         guard var state = folderImport, state.id == id else { return }
         state.outcome = outcome
         state.isCancelling = false
         state.keptEnvironment = keptEnvironment
+        state.environmentRemovalFailed = environmentRemovalFailed
         folderImportCancellation = nil
         if folderImportSheetPresented {
             folderImport = state
@@ -3433,22 +3472,11 @@ extension BasaltAppModel {
         try manager.saveNewProfile(profile)
     }
 
-    /// Removes the environment the import created, unless a profile names
-    /// it: that profile belongs to another game, and removing the
-    /// environment would delete it too. False when the environment stays.
-    /// Blocking.
-    private nonisolated static func removeGameFolderImportEnvironment(
-        _ name: String, manager: BottleManager
-    ) -> Bool {
-        guard let profiles = try? manager.listProfiles(),
-              !profiles.contains(where: { $0.bottleName == name }) else { return false }
-        return (try? manager.deleteBottle(name)) != nil
-    }
-
     private nonisolated static func gameFolderImportOutcome(
         for error: Error
     ) -> GameFolderImport.Outcome {
         if let failure = error as? GameFolderImport.Failure { return .failed(failure) }
+        if error is BottleRemovalStopFailure { return .failed(.environmentRemoval) }
         if (error as? GameFolderCopyError)?.isCancellation == true { return .cancelled }
         if let refusal = GameFolderRefusal(error: error) { return .failed(.refusal(refusal)) }
         return .failed(.error(error.localizedDescription))
