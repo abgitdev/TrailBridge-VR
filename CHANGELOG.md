@@ -18,6 +18,8 @@ All notable changes to TrailBridge VR are documented here.
 - The included OpenComposite build changes its init token on every init and shutdown, as Valve's
   DLL does, and a call through a `FnTable:` interface kept past shutdown returns zero instead of
   reaching a freed object. VTOL VR crashed there when it left VR to open its map editor.
+- The included OpenComposite build skips an action type it does not implement in a game's action
+  manifest, such as `eyetracking`, where it used to stop the game with an error box.
 - The app starts a game's OpenXR launch option before its default one. Gunman Contracts - Stand
   Alone lists both on Steam, and its default option starts the game without VR.
 - OpenVR Support is set up when a verified game that needs it is added to the Library, or at its

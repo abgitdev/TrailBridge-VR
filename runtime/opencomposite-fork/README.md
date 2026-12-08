@@ -51,6 +51,8 @@ Each changed file is in exactly one patch; the series applies in order and build
     default);
   - `IVRSystem::GetOutputDevice` returns the adapter LUID of the OpenXR system;
   - `overrideHmdIdentity`, `hmdModelNumber` and `hmdManufacturerName` (off by default).
+  - a manifest action of a type it does not implement (`eyetracking`, `vector3`) is skipped and
+    logged; an unknown requirement or set usage and a haptic binding it cannot use are logged.
 
 ## Building
 

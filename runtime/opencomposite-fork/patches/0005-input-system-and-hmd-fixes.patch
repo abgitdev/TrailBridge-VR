@@ -95,7 +95,7 @@ index 1aecea03cef3f97298e09427f20b024af341d272..a94515773405e1f98bacbf568e011538
  
  extern Config oovr_global_configuration;
 diff --git a/OpenOVR/Reimpl/BaseInput.cpp b/OpenOVR/Reimpl/BaseInput.cpp
-index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b93217254ea6 100644
+index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..86050cb8f7b353e36299de0668cf66dc5089db77 100644
 --- a/OpenOVR/Reimpl/BaseInput.cpp
 +++ b/OpenOVR/Reimpl/BaseInput.cpp
 @@ -14,6 +14,7 @@
@@ -128,6 +128,45 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  #endif
  
  #ifndef ANDROID
+@@ -436,7 +439,7 @@ EVRInputError BaseInput::SetActionManifestPath(const char* pchActionManifestPath
+ 		else if (requirement == "optional")
+ 			action.requirement = ActionRequirement::Optional;
+ 		else
+-			OOVR_ABORTF("Invalid action requirement value '%s' for action '%s'", requirement.c_str(), action.fullName.c_str());
++			OOVR_LOGF("WARNING: Unknown action requirement value '%s' for action '%s', using suggested", requirement.c_str(), action.fullName.c_str());
+ 
+ 		// Parse the type
+ 		std::string type = item["type"].asString();
+@@ -446,16 +449,16 @@ EVRInputError BaseInput::SetActionManifestPath(const char* pchActionManifestPath
+ 			action.type = ActionType::Vector1;
+ 		else if (type == "vector2")
+ 			action.type = ActionType::Vector2;
+-		else if (type == "vector3")
+-			action.type = ActionType::Vector3;
+ 		else if (type == "vibration")
+ 			action.type = ActionType::Vibration;
+ 		else if (type == "pose")
+ 			action.type = ActionType::Pose;
+ 		else if (type == "skeleton")
+ 			action.type = ActionType::Skeleton;
+-		else
+-			OOVR_ABORTF("Invalid action type '%s' for action '%s'", type.c_str(), action.fullName.c_str());
++		else {
++			OOVR_LOGF("WARNING: Skipping action '%s' of unsupported type '%s'", action.fullName.c_str(), type.c_str());
++			continue;
++		}
+ 
+ 		if (actions.LookupItem(action.fullName) != nullptr)
+ 			OOVR_ABORTF("Duplicate action name '%s'", action.fullName.c_str());
+@@ -512,7 +515,7 @@ EVRInputError BaseInput::SetActionManifestPath(const char* pchActionManifestPath
+ 		else if (usage == "hidden")
+ 			set.usage = ActionSetUsage::Hidden;
+ 		else
+-			OOVR_ABORTF("Invalid action set usage '%s' for action set '%s'", usage.c_str(), set.name.c_str());
++			OOVR_LOGF("WARNING: Unknown action set usage '%s' for action set '%s', using leftright", usage.c_str(), set.name.c_str());
+ 
+ 		// Register it
+ 		actionSets.Initialise(set.fullName, std::make_unique<ActionSet>(set));
 @@ -718,6 +721,7 @@ void BaseInput::BindInputsForSession()
  	// Since the session has changed, any actionspaces we previously created are now invalid
  	for (const std::unique_ptr<Action>& action : actions.GetItems()) {
@@ -136,7 +175,26 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  	}
  
  	// Same goes for the actionspaces of the legacy controller pose actions, this time create
-@@ -1148,8 +1152,6 @@ void BaseInput::LoadDClickAction(const InteractionProfile& profile, const std::s
+@@ -997,11 +1001,15 @@ void BaseInput::LoadBindingsSet(const InteractionProfile& profile, const std::st
+ 
+ 			std::string actionName = lowerStr(item["output"].asString());
+ 			Action* action = actions.LookupItem(actionName);
+-			if (action == nullptr)
+-				OOVR_ABORTF("Missing haptic action '%s' in bindings file '%s'", actionName.c_str(), bindingsPath.c_str());
++			if (action == nullptr) {
++				OOVR_LOGF("WARNING: Missing haptic action '%s' in bindings file '%s', skipping", actionName.c_str(), bindingsPath.c_str());
++				continue;
++			}
+ 
+ 			if (!profile.IsInputPathValid(pathStr)) {
+-				OOVR_ABORTF("Built invalid input path %s from pose action %s", pathStr.c_str(), actionName.c_str());
++				OOVR_LOGF("WARNING: Invalid haptic path %s for profile %s from action %s, skipping",
++				    pathStr.c_str(), profile.GetPath().c_str(), actionName.c_str());
++				continue;
+ 			}
+ 
+ 			XrPath path;
+@@ -1148,8 +1156,6 @@ void BaseInput::LoadDClickAction(const InteractionProfile& profile, const std::s
  	}
  
  	DClickBindingInfo dclickInfo;
@@ -145,7 +203,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  	// create the source click action
  	XrActionCreateInfo info{ XR_TYPE_ACTION_CREATE_INFO };
-@@ -1340,6 +1342,13 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
+@@ -1340,6 +1346,13 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
  	OOVR_FAILED_XR_ABORT(xrSyncActions(xr_session.get(), &syncInfo));
  	syncSerial++;
  
@@ -159,7 +217,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  	for (size_t i = 0; i < allSubactionPaths.size(); i++) {
  		auto handDevice = BackendManager::Instance().GetBackendInstance()->GetDeviceByHand(static_cast<ITrackedDevice::TrackedDeviceType>(i));
  		auto newProfile = handDevice == nullptr ? nullptr : handDevice->GetInteractionProfile();
-@@ -1354,9 +1363,6 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
+@@ -1354,9 +1367,6 @@ EVRInputError BaseInput::UpdateActionState(VR_ARRAY_COUNT(unSetCount) VRActiveAc
  
  void BaseInput::InternalUpdate()
  {
@@ -169,7 +227,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  	if (!usingLegacyInput)
  		return;
  
-@@ -1369,13 +1375,14 @@ void BaseInput::InternalUpdate()
+@@ -1369,13 +1379,14 @@ void BaseInput::InternalUpdate()
  	syncSerial++;
  }
  
@@ -185,7 +243,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  		state->currentState = XR_TRUE;
  		state->isActive = XR_TRUE;
  
-@@ -1412,6 +1419,8 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1412,6 +1423,8 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  			value = fstate.currentState;
  		}
  
@@ -194,7 +252,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  		// it would be better to only do this for inputs which actually can use the conversion
  		XrBool32& subaction_state = action.analog_to_digital_last_state_subaction[getInfo->subactionPath];
  		XrBool32 oldstate = subaction_state;
-@@ -1444,18 +1453,21 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1444,18 +1457,21 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  			info2.action = dclick_info.click_action;
  			OOVR_FAILED_XR_ABORT(xrGetActionStateBoolean(xr_session.get(), &info2, &click_state));
  
@@ -219,7 +277,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  					state->lastChangeTime = click_state.lastChangeTime;
  				}
  
-@@ -1466,20 +1478,20 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1466,20 +1482,20 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  			if (!click_state.changedSinceLastSync || !click_state.currentState)
  				continue;
  
@@ -246,7 +304,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  				}
  			}
  		}
-@@ -1495,7 +1507,10 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1495,7 +1511,10 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  			info2.action = iter->second.vectorAction;
  			OOVR_FAILED_XR_ABORT(xrGetActionStateVector2f(xr_session.get(), &info2, &parent_state));
  
@@ -258,7 +316,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  			if (!parent_state.isActive)
  				continue;
  			state->isActive = XR_TRUE;
-@@ -1560,9 +1575,9 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1560,9 +1579,9 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  			if (currentState)
  				state->currentState = XR_TRUE;
  
@@ -270,7 +328,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  				if (currentState && dpad_info.triggerHapticOnClick) {
  					for (auto& otherAction : actions.GetItems()) {
-@@ -1585,6 +1600,44 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
+@@ -1585,6 +1604,44 @@ XrResult BaseInput::getBooleanOrDpadData(const InteractionProfile* profile, Acti
  	return XR_SUCCESS;
  }
  
@@ -315,7 +373,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigitalActionData_t* pActionData, uint32_t unActionDataSize,
      VRInputValueHandle_t ulRestrictToDevice)
  {
-@@ -1593,6 +1646,11 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+@@ -1593,6 +1650,11 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
  	ZeroMemory(pActionData, unActionDataSize);
  	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
  
@@ -327,7 +385,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  	XrActionStateGetInfo getInfo = { XR_TYPE_ACTION_STATE_GET_INFO };
  	getInfo.action = act->xr;
  
-@@ -1604,8 +1662,16 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+@@ -1604,8 +1666,16 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
  			continue;
  
  		getInfo.subactionPath = subactionPath;
@@ -346,7 +404,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  		// If the subaction isn't set, or it was set but not active, or it was set
  		// but the state was false and it's not now, then override it.
-@@ -1617,26 +1683,71 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
+@@ -1617,26 +1687,71 @@ EVRInputError BaseInput::GetDigitalActionData(VRActionHandle_t action, InputDigi
  		pActionData->bState = state.currentState;
  		pActionData->bActive = state.isActive;
  		pActionData->bChanged = state.changedSinceLastSync;
@@ -425,7 +483,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalogActionData_t* pActionData, uint32_t unActionDataSize,
      VRInputValueHandle_t ulRestrictToDevice)
  {
-@@ -1645,12 +1756,17 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1645,12 +1760,17 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  	ZeroMemory(pActionData, unActionDataSize);
  	OOVR_FALSE_ABORT(unActionDataSize == sizeof(*pActionData));
  
@@ -444,7 +502,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  	for (size_t i = 0; i < allSubactionPaths.size(); i++) {
  		XrPath subactionPath = allSubactionPaths[i];
-@@ -1665,6 +1781,8 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1665,6 +1785,8 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  		case ActionType::Vector1: {
  			XrActionStateFloat state = { XR_TYPE_ACTION_STATE_FLOAT };
  			OOVR_FAILED_XR_ABORT(xrGetActionStateFloat(xr_session.get(), &getInfo, &state));
@@ -453,7 +511,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  			if (!state.isActive)
  				continue;
-@@ -1687,7 +1805,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1687,7 +1809,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  				continue;
  
  			maxLengthSq = lengthSq;
@@ -462,7 +520,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  			pActionData->x = currentState;
  			pActionData->y = 0;
-@@ -1695,18 +1813,13 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1695,18 +1817,13 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  			pActionData->bActive = state.isActive;
  			pActionData->activeOrigin = activeOriginFromSubaction(act, allSubactionPathNames[i].c_str());
  
@@ -483,7 +541,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  			if (!state.isActive)
  				continue;
-@@ -1742,7 +1855,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1742,7 +1859,7 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  				continue;
  
  			maxLengthSq = normalizedLengthSq;
@@ -492,7 +550,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  
  			pActionData->x = normalizedState.x;
  			pActionData->y = normalizedState.y;
-@@ -1750,16 +1863,6 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1750,16 +1867,6 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  			pActionData->bActive = state.isActive;
  			pActionData->activeOrigin = activeOriginFromSubaction(act, allSubactionPathNames[i].c_str());
  
@@ -509,7 +567,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  			break;
  		}
  		case ActionType::Vector3:
-@@ -1772,8 +1875,23 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
+@@ -1772,8 +1879,23 @@ EVRInputError BaseInput::GetAnalogActionData(VRActionHandle_t action, InputAnalo
  		}
  	}
  
@@ -535,7 +593,7 @@ index 1091a212af3c4530206db7ff2c06aa3ecb91eb6f..9ef3fa72b73e6d3a6ff970d68211b932
  	}
  
  	return VRInputError_None;
-@@ -2815,3 +2933,13 @@ ITrackedDevice::TrackedDeviceType BaseInput::ParseAndRemoveHandPrefix(std::strin
+@@ -2815,3 +2937,13 @@ ITrackedDevice::TrackedDeviceType BaseInput::ParseAndRemoveHandPrefix(std::strin
  
  	return ITrackedDevice::HAND_NONE;
  }
