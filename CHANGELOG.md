@@ -4,8 +4,9 @@ All notable changes to TrailBridge VR are documented here.
 
 ## Unreleased
 
-- VTOL VR is listed as verified in the headset in December 2026, with the game's current Steam
-  version.
+- Add Steam Game no longer shows a month next to each verified game. The list says once that the
+  games were tested in the headset as of 8 December 2026, and the game notes no longer state
+  session lengths.
 
 ## 0.2.6 — 2026-12-07
 

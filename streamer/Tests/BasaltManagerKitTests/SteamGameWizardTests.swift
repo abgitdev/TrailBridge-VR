@@ -400,21 +400,25 @@ final class SteamGameWizardTests: XCTestCase {
                         "Paint the Town Red VR", "Voxel Project VR", "Cooking Simulator VR",
                         "Cave Crave VR", "DIG VR", "FlatOut 4: Total Insanity VR"])
         XCTAssertEqual(Set(SteamCatalogGame.verified.compactMap(\.environmentName)).count, 27)
-        XCTAssertEqual(SteamCatalogGame.verified.map(\.verifiedIn),
-                       Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 2)
-                           + [VerifiedMonth(year: 2026, month: 12)]
-                           + Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 7)
-                           + [VerifiedMonth(year: 2026, month: 12)]
-                           + Array(repeating: VerifiedMonth(year: 2026, month: 11), count: 8)
-                           + Array(repeating: VerifiedMonth(year: 2026, month: 12), count: 8))
-        XCTAssertNil(SteamCatalogGame.other.verifiedIn)
-        XCTAssertEqual(VerifiedMonth(year: 2026, month: 11).text(locale: Locale(identifier: "en")),
-                       "November 2026")
-        XCTAssertEqual(VerifiedMonth(year: 2026, month: 11).text(locale: Locale(identifier: "pl")),
-                       "listopad 2026")
         XCTAssertEqual(SteamCatalogGame.other.name, "Another game")
         XCTAssertFalse(SteamCatalogGame.other.isVerified)
         XCTAssertNil(SteamCatalogGame.other.appID)
+    }
+
+    func testCatalogSaysOnceWhenItsGamesWereVerified() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(calendar.dateComponents([.year, .month, .day, .hour, .minute],
+                                               from: SteamCatalogGame.verifiedAsOf),
+                       DateComponents(year: 2026, month: 12, day: 8, hour: 0, minute: 0))
+        XCTAssertEqual(SteamCatalogGame.verifiedAsOfText(language: .en),
+                       "All games in this list were tested in the headset as of December 8, 2026.")
+        func plain(_ text: String) -> String {
+            text.replacingOccurrences(of: "\u{00A0}", with: " ").replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        let russianDate = "8 \u{0434}\u{0435}\u{043A}\u{0430}\u{0431}\u{0440}\u{044F} 2026 \u{0433}."
+        XCTAssertEqual(plain(SteamCatalogGame.verifiedAsOfText(language: .ru)),
+                       L10n.string(.wizardVerifiedAsOf, language: .ru, arguments: [russianDate]))
     }
 
     func testOnlyTheVerifiedSteamGamesCountAsVerified() {

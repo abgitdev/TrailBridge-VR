@@ -470,7 +470,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case wizardStepProfile
     case wizardStepDone
     case wizardVerified
-    case wizardVerifiedIn
+    case wizardVerifiedAsOf
     case wizardUnverified
     case wizardOtherGame
     case wizardBrutalistickNote

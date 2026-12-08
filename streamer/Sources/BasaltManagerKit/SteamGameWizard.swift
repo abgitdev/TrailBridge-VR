@@ -1,123 +1,107 @@
 import Foundation
 import BasaltBottleKit
 
-/// The month a game was last checked in a headset. A later update of the
-/// game can break it, so the month is shown next to "Verified in headset".
-public struct VerifiedMonth: Equatable, Sendable {
-    public let year: Int
-    public let month: Int
-
-    public init(year: Int, month: Int) {
-        self.year = year
-        self.month = month
-    }
-
-    /// "November 2026" or "listopad 2026", in the app's language.
-    public func text(locale: Locale) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: 15)) else {
-            return "\(year)-\(month)"
-        }
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = locale
-        formatter.setLocalizedDateFormatFromTemplate("LLLLy")
-        return formatter.string(from: date)
-    }
-}
-
 public struct SteamCatalogGame: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let appID: String?
     public let environmentName: String?
     public let needsOpenVR: Bool
-    /// When the game was last checked in a headset; nil when it never was.
-    public var verifiedIn: VerifiedMonth? = nil
     public var isVerified: Bool { appID != nil }
-
-    /// The months in which the games in `verified` were checked in a headset.
-    static let november2026 = VerifiedMonth(year: 2026, month: 11)
-    static let december2026 = VerifiedMonth(year: 2026, month: 12)
 
     public static let verified: [Self] = [
         .init(id: "2669380", name: "BRUTALISTICK VR", appID: "2669380",
-              environmentName: "brutalistick-vr", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "brutalistick-vr", needsOpenVR: true),
         .init(id: "1032430", name: "Blood Trail", appID: "1032430",
-              environmentName: "blood-trail", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "blood-trail", needsOpenVR: true),
         // VTOL VR draws both eyes in one pass; GameCompatibilityFix
         // vtolVRSinglePass keeps that mode and its launch variable.
         .init(id: "667970", name: "VTOL VR", appID: "667970",
-              environmentName: "vtol-vr", needsOpenVR: true, verifiedIn: december2026),
+              environmentName: "vtol-vr", needsOpenVR: true),
         // BONELAB runs its own OpenXR loader and needs no OpenComposite.
         .init(id: "1592190", name: "BONELAB", appID: "1592190",
-              environmentName: "bonelab", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "bonelab", needsOpenVR: false),
         .init(id: "629730", name: "Blade & Sorcery", appID: "629730",
-              environmentName: "blade-sorcery", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "blade-sorcery", needsOpenVR: true),
         // Electrician Simulator VR runs its own OpenXR loader; its intro
         // video needs GStreamer, which the Setup page checks for.
         .init(id: "3256020", name: "Electrician Simulator VR", appID: "3256020",
-              environmentName: "electrician-simulator-vr", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "electrician-simulator-vr", needsOpenVR: false),
         // Tactical Assault VR runs its own OpenXR loader too.
         .init(id: "2314160", name: "Tactical Assault VR", appID: "2314160",
-              environmentName: "tactical-assault-vr", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "tactical-assault-vr", needsOpenVR: false),
         .init(id: "611670", name: "The Elder Scrolls V: Skyrim VR", appID: "611670",
-              environmentName: "skyrim-vr", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "skyrim-vr", needsOpenVR: true),
         // Gunman Contracts - Stand Alone and Beat Saber run their own OpenXR loader.
         .init(id: "2421750", name: "Gunman Contracts - Stand Alone", appID: "2421750",
-              environmentName: "gunman-contracts", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "gunman-contracts", needsOpenVR: false),
         .init(id: "620980", name: "Beat Saber", appID: "620980",
-              environmentName: "beat-saber", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "beat-saber", needsOpenVR: false),
         .init(id: "617830", name: "SUPERHOT VR", appID: "617830",
-              environmentName: "superhot-vr", needsOpenVR: false, verifiedIn: december2026),
+              environmentName: "superhot-vr", needsOpenVR: false),
         // GERONIMO (Unreal Engine 5) runs its own OpenXR loader and needs the
         // Unreal Engine fixes of 0.2.4.
         .init(id: "2019620", name: "GERONIMO", appID: "2019620",
-              environmentName: "geronimo", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "geronimo", needsOpenVR: false),
         .init(id: "578620", name: "GORN", appID: "578620",
-              environmentName: "gorn", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "gorn", needsOpenVR: true),
         // GORN 2 draws both eyes in one pass; GameCompatibilityFix
         // gorn2SeparateEyePasses makes the right eye work.
         .init(id: "3391450", name: "GORN 2", appID: "3391450",
-              environmentName: "gorn-2", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "gorn-2", needsOpenVR: true),
         // HARD BULLET, Paint the Town Red VR and Voxel Project VR run their own
         // OpenXR loader.
         .init(id: "1294760", name: "HARD BULLET", appID: "1294760",
-              environmentName: "hard-bullet", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "hard-bullet", needsOpenVR: false),
         .init(id: "2474710", name: "Paint the Town Red VR", appID: "2474710",
-              environmentName: "paint-the-town-red-vr", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "paint-the-town-red-vr", needsOpenVR: false),
         .init(id: "1575520", name: "Fruit Ninja VR 2", appID: "1575520",
-              environmentName: "fruit-ninja-vr-2", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "fruit-ninja-vr-2", needsOpenVR: true),
         .init(id: "2858370", name: "Voxel Project VR", appID: "2858370",
-              environmentName: "voxel-project-vr", needsOpenVR: false, verifiedIn: november2026),
+              environmentName: "voxel-project-vr", needsOpenVR: false),
         // The Thrill of the Fight draws both eyes in one pass too;
         // thrillOfTheFightSeparateEyePasses makes the right eye work.
         .init(id: "494150", name: "The Thrill of the Fight - VR Boxing", appID: "494150",
-              environmentName: "the-thrill-of-the-fight", needsOpenVR: true, verifiedIn: november2026),
+              environmentName: "the-thrill-of-the-fight", needsOpenVR: true),
         // Half-Life: Alyx needs OpenComposite set up as the OpenVR runtime,
         // which OpenVR support does, and -vr, which the launch adds.
         .init(id: "546560", name: "Half-Life: Alyx", appID: "546560",
-              environmentName: "half-life-alyx", needsOpenVR: true, verifiedIn: december2026),
+              environmentName: "half-life-alyx", needsOpenVR: true),
         .init(id: "1540210", name: "Arizona Sunshine® VR 2", appID: "1540210",
-              environmentName: "arizona-sunshine-vr-2", needsOpenVR: true, verifiedIn: december2026),
+              environmentName: "arizona-sunshine-vr-2", needsOpenVR: true),
         .init(id: "2897700", name: "Arizona Sunshine® VR Remake", appID: "2897700",
-              environmentName: "arizona-sunshine-vr-remake", needsOpenVR: true, verifiedIn: december2026),
+              environmentName: "arizona-sunshine-vr-remake", needsOpenVR: true),
         .init(id: "691320", name: "Gun Club VR", appID: "691320",
-              environmentName: "gun-club-vr", needsOpenVR: true, verifiedIn: december2026),
+              environmentName: "gun-club-vr", needsOpenVR: true),
         .init(id: "1358140", name: "Cooking Simulator VR", appID: "1358140",
-              environmentName: "cooking-simulator-vr", needsOpenVR: false, verifiedIn: december2026),
+              environmentName: "cooking-simulator-vr", needsOpenVR: false),
         .init(id: "3929970", name: "Cave Crave VR", appID: "3929970",
-              environmentName: "cave-crave-vr", needsOpenVR: false, verifiedIn: december2026),
+              environmentName: "cave-crave-vr", needsOpenVR: false),
         .init(id: "2891460", name: "DIG VR", appID: "2891460",
-              environmentName: "dig-vr", needsOpenVR: false, verifiedIn: december2026),
+              environmentName: "dig-vr", needsOpenVR: false),
         .init(id: "3844750", name: "FlatOut 4: Total Insanity VR", appID: "3844750",
-              environmentName: "flatout-4-total-insanity-vr", needsOpenVR: false, verifiedIn: december2026),
+              environmentName: "flatout-4-total-insanity-vr", needsOpenVR: false),
     ]
     public static let other = Self(id: "other", name: "Another game", appID: nil,
         environmentName: nil, needsOpenVR: false)
     public static let all = verified + [other]
+
+    public static let verifiedAsOf: Date = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.date(from: DateComponents(year: 2026, month: 12, day: 8))!
+    }()
+
+    public static func verifiedAsOfText(language: AppLanguage = L10n.language) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.locale = language.locale
+        formatter.dateStyle = .long
+        formatter.timeStyle = .none
+        return L10n.string(.wizardVerifiedAsOf, language: language,
+                           arguments: [formatter.string(from: verifiedAsOf)])
+    }
 
     public func bottleName(custom: String = "steam-games") throws -> String {
         try BottleName.validate(environmentName ?? custom, kind: "environment name")

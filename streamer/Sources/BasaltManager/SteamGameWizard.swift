@@ -445,10 +445,7 @@ struct SteamGameWizard: View {
     }
 
     private func badge(_ game: SteamCatalogGame) -> some View {
-        Chip(text: game.isVerified
-                ? game.verifiedIn.map { L(.wizardVerifiedIn, $0.text(locale: L10n.language.locale)) }
-                    ?? L(.wizardVerified)
-                : L(.wizardUnverified),
+        Chip(text: game.isVerified ? L(.wizardVerified) : L(.wizardUnverified),
              kind: game.isVerified ? .success : .unverified)
     }
 
@@ -504,6 +501,8 @@ struct SteamGameWizard: View {
                 }
             }
             .cardStyle(padding: 0)
+            Text(SteamCatalogGame.verifiedAsOfText())
+                .font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
             if choice == SteamCatalogGame.other.id {
                 TextField(L(.wizardEnvironmentName), text: $customName).textFieldStyle(.roundedBorder)
                 Text(L(.wizardNameRules)).font(TB.Typography.meta).foregroundStyle(TB.textSecondary)
