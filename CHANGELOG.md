@@ -2,10 +2,12 @@
 
 All notable changes to TrailBridge VR are documented here.
 
-## Unreleased
+## 0.2.7 — 2026-12-09
 
-- Deleting an environment stops its Wine and Steam first, so a Steam client of a deleted game no longer keeps running in the background.
-- Add Steam Game and the Steam page say when Steam signs out of the account, and the session log keeps Steam's own status lines.
+- Deleting an environment stops its Wine and Steam first, so a Steam client of a deleted game no
+  longer keeps running in the background.
+- Add Steam Game and the Steam page say when Steam signs out of the account, and the session log
+  keeps Steam's own status lines.
 - After a game is added to the Library, TrailBridge closes that environment's Steam window when
   Steam has nothing left to download. A Steam window opened to start the Mod Manager stays open.
 - Add Steam Game no longer shows a month next to each verified game. The list says once that the
