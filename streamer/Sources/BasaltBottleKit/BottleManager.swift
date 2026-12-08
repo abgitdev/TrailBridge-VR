@@ -1490,12 +1490,30 @@ public final class BottleManager: @unchecked Sendable {
             inGameRoot: directory, executable: executable, fileManager: fileManager)
     }
 
-    public func hasVTOLVRModLoader(profileName: String) -> Bool {
-        let root = try? hostGameRoot(profileName: profileName)
-        guard let executable = launchedExecutable(profileName: profileName, gameRoot: root) else {
-            return false
+    public func vtolVRModOffer(profileName: String) -> VTOLVRModLoader.Offer {
+        guard let game = vtolVRGame(profileName: profileName) else { return VTOLVRModLoader.Offer() }
+        return VTOLVRModLoader.offer(forGame: game.executable, prefix: game.prefix, fileManager: fileManager)
+    }
+
+    public func prepareVTOLVRMods(profileName: String, forModManager: Bool = false) throws -> VTOLVRModLoader.Setup {
+        guard let game = vtolVRGame(profileName: profileName) else {
+            throw VTOLVRModLoader.SetupError.notInstalled
         }
-        return VTOLVRModLoader.isInstalled(besideGame: executable, fileManager: fileManager)
+        return try VTOLVRModLoader.prepare(
+            forGame: game.executable, prefix: game.prefix, forModManager: forModManager, fileManager: fileManager)
+    }
+
+    private func vtolVRGame(profileName: String) -> (executable: URL, prefix: URL)? {
+        let root = try? hostGameRoot(profileName: profileName)
+        guard let executable = launchedExecutable(profileName: profileName, gameRoot: root),
+              VTOLVRModLoader.isGame(executable),
+              let profile = try? loadProfile(profileName),
+              let bottle = try? loadBottle(profile.bottleName) else { return nil }
+        let prefix = URL(fileURLWithPath: bottle.prefixPath, isDirectory: true)
+        guard (try? validateOpenVRLocation(executable.deletingLastPathComponent(), prefix: prefix)) != nil else {
+            return nil
+        }
+        return (executable, prefix)
     }
 
     /// Call before launch: copies the Mac's own Arial into the profile's

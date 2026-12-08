@@ -107,7 +107,7 @@ A later update from a game's developer can stop the game from starting or change
 |---|---|---|
 | BRUTALISTICK VR | OpenComposite (OpenVR) | |
 | Blood Trail | OpenComposite (OpenVR) | Walking direction follows the controller setting; running is not available on controllers. |
-| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR keeps the game's single pass for both eyes and lets the Direct3D 11 layer report render-target array indices from any shader; one pass per eye would draw the clouds over the cockpit. Play with Mods appears in the game card's More actions menu (⋯) when VTOL VR Mod Loader is installed in the same environment; mods are chosen in the Mod Loader's Mod Manager. |
+| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR keeps the game's single pass for both eyes and lets the Direct3D 11 layer report render-target array indices from any shader; one pass per eye would draw the clouds over the cockpit. For mods, install VTOL VR Mod Loader through Steam in the same environment and subscribe to mods on its Steam Workshop. The game card's More actions menu (⋯) then offers Mod Manager…, which has Steam start the Mod Loader's Mod Manager with the game's folder already recorded, to mark the mods that load on start, and Play with Mods, which copies the Mod Loader's files into the game folder and starts the game with them. Close the Mod Manager and use Play with Mods: the Mod Manager's own Play button starts the game outside the session. |
 | BONELAB | The game's own OpenXR | |
 | Blade & Sorcery | OpenComposite (OpenVR) | |
 | Electrician Simulator VR | The game's own OpenXR | Its intro video needs GStreamer, which the Setup page checks for. |

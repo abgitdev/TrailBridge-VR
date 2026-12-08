@@ -128,7 +128,7 @@ final class BasaltAppModel: ObservableObject {
     @Published private(set) var damagedBottles = [DamagedItem]()
     @Published private(set) var damagedProfiles = [DamagedItem]()
     @Published private(set) var openVRBadges = [String: OpenVRBadgeState]()
-    @Published private(set) var vtolVRModProfiles = Set<String>()
+    @Published private(set) var vtolVRModOffers = [String: VTOLVRModLoader.Offer]()
     let qualityRecommendation: StreamQualityRecommendation
     @Published private(set) var games = [DetectedGame]()
     @Published private(set) var discoveredBottles = [DiscoveredBottle]()
@@ -679,9 +679,12 @@ final class BasaltAppModel: ObservableObject {
         let manager = manager
         let names = profiles.map(\.name)
         let found = await Task.detached(priority: .utility) {
-            Set(names.filter { manager.hasVTOLVRModLoader(profileName: $0) })
+            Dictionary(names.compactMap { name in
+                let offer = manager.vtolVRModOffer(profileName: name)
+                return offer.playWithMods || offer.modManager ? (name, offer) : nil
+            }, uniquingKeysWith: { first, _ in first })
         }.value
-        if found != vtolVRModProfiles { vtolVRModProfiles = found }
+        if found != vtolVRModOffers { vtolVRModOffers = found }
     }
 
     @discardableResult
@@ -1168,13 +1171,13 @@ final class BasaltAppModel: ObservableObject {
         await refresh()
     }
 
-    func launchSteam(in bottle: DiscoveredBottle) {
+    func launchSteam(in bottle: DiscoveredBottle, launching appID: String? = nil) {
         do {
             guard !sessionState.isActive, wineShutdown == nil else {
                 throw BottleToolError(L10n.string(.modelWaitForSessionStop))
             }
             let offset = Self.fileSize(at: SteamInstallation.connectionLogURL(in: bottle.prefix)) ?? 0
-            let command = try SteamInstallation.signInCommand(bottle: bottle, manager: manager)
+            let command = try SteamInstallation.signInCommand(bottle: bottle, manager: manager, launching: appID)
             let id = try launchUtility(command, label: PlayStart.steamWindowLabel(environment: bottle.name),
                                     waitsForBottle: true)
             observeSteamConnection(in: bottle, after: offset, sessionID: id)
@@ -1183,6 +1186,50 @@ final class BasaltAppModel: ObservableObject {
             steamWizardError = nil
             if !steamWizardPresented { selection = .steam }
         } catch { reportSteamFailure(L10n.string(.modelSteamSignInFailure), error: error) }
+    }
+
+    func openVTOLVRModManager(profileName: String) async {
+        guard let bottleName = profiles.first(where: { $0.name == profileName })?.bottleName,
+              let bottle = discoveredBottles.first(where: { $0.name == bottleName && $0.managed != nil }) else {
+            alertMessage = L10n.string(.librarySourceMissing)
+            return
+        }
+        if playStart(forProfile: profileName) == .closeSteamFirst {
+            await readSteamActivity(in: bottle)
+        }
+        let start = playStart(forProfile: profileName)
+        guard start != .unavailable else {
+            alertMessage = L10n.string(.modelWaitForSessionStop)
+            return
+        }
+        guard !isImportingGameFolder else {
+            alertMessage = L10n.string(.folderImportBusy)
+            return
+        }
+        let manager = manager
+        if start == .closeSteamFirst {
+            stop()
+            if let wineShutdown { await wineShutdown.task.value }
+            let cleanup = await Task.detached {
+                Result { try manager.terminateBottleProcesses(forProfile: profileName) }
+            }.value
+            if case .failure(let error) = cleanup {
+                present(error)
+                return
+            }
+        }
+        let setup = await Task.detached {
+            Result { try manager.prepareVTOLVRMods(profileName: profileName, forModManager: true) }
+        }.value
+        do {
+            let prepared = try setup.get()
+            launchSteam(in: bottle, launching: VTOLVRModLoader.steamAppID)
+            if utilitySessionID != nil { prepared.logLines.forEach { appendLog($0) } }
+        } catch let error as VTOLVRModLoader.SetupError {
+            alertMessage = error.logLine.trimmingCharacters(in: .newlines)
+        } catch {
+            present(error)
+        }
     }
 
     func installSteam(in bottle: DiscoveredBottle) async {
@@ -1505,6 +1552,18 @@ final class BasaltAppModel: ObservableObject {
                 : L10n.string(.modelRemovedWineProcesses, Int64(cleanup.removedLeftoverProcesses)))
             if !cleanup.leftoverSweepSkipped {
                 appendLog(L10n.string(.modelBottleClean))
+            }
+            if withVTOLVRMods {
+                let setup = await Task.detached {
+                    Result { try manager.prepareVTOLVRMods(profileName: profileName) }
+                }.value
+                try ensureCurrent()
+                do {
+                    try setup.get().logLines.forEach { appendLog($0) }
+                } catch let error as VTOLVRModLoader.SetupError {
+                    appendLog(error.logLine)
+                    throw BottleToolError(error.logLine.trimmingCharacters(in: .newlines))
+                }
             }
 
             // Keep the bottle-side DLL in lockstep with the streamer build.

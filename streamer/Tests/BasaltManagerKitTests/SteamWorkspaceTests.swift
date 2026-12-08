@@ -46,6 +46,14 @@ final class SteamWorkspaceTests: XCTestCase {
         _ = try SteamInstallation.signInCommand(bottle: bottle, manager: manager)
         XCTAssertEqual(try Data(contentsOf: helper.deletingPathExtension()
             .appendingPathExtension("basalt-original.exe")), original)
+        let launching = try SteamInstallation.signInCommand(
+            bottle: bottle, manager: manager, launching: VTOLVRModLoader.steamAppID)
+        XCTAssertEqual(launching.arguments, [
+            #"C:\Program Files (x86)\Steam\steam.exe"#,
+            "-inhibitbootstrap", "-noverifyfiles", "-no-cef-sandbox", "-applaunch", "3018410",
+        ])
+        XCTAssertThrowsError(try SteamInstallation.signInCommand(bottle: bottle, manager: manager, launching: "1 -x"))
+        XCTAssertThrowsError(try SteamInstallation.signInCommand(bottle: bottle, manager: manager, launching: ""))
     }
 
     func testTargetProfilesOwnGameProcessAndRejectMissingOrExternalFiles() throws {

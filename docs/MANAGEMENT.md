@@ -73,11 +73,28 @@ shows the session state with a Stop button.
    and optional audio input. When audio is enabled, the streamer temporarily routes default
    application output to that loopback and restores the prior output on shutdown. Once the
    authenticated runtime control file exists, the app asks `BasaltBottleKit` for a fully validated
-   Wine launch command and owns that child process too. When the game folder of a VTOL VR profile
-   (`VTOLVR.exe`) holds the Unity Doorstop files that VTOL VR Mod Loader puts there
-   (`winhttp.dll` and `doorstop_config.ini`), the card's **More actions** menu (⋯) also offers **Play with Mods**:
-   the same launch with `--doorstop-enabled true` after the game's arguments and `winhttp=n,b`
-   added to `WINEDLLOVERRIDES`, for that launch only; the profile is not changed.
+   Wine launch command and owns that child process too. For a VTOL VR profile (`VTOLVR.exe`) the
+   card's **More actions** menu (⋯) also offers **Play with Mods** when VTOL VR Mod Loader (Steam
+   app 3018410) is fully installed in the game's Steam library (its manifest's `StateFlags` is 4
+   and its folder holds `winhttp.dll` and `Managed\Mod Loader.dll`), or when the game folder
+   already holds Doorstop files whose `target_assembly` is an existing `Mod Loader.dll`. Before
+   that launch the app writes what the Mod Loader's Mod Manager writes, in this order and each
+   file only when it is missing or different (a symbolic link is replaced by a regular file): in
+   the game folder `doorstop_config.ini` (the Mod Manager's template with `enabled=false`, and
+   `target_assembly` and `dll_search_path_override` pointing at the Mod Loader's `Managed` folder
+   by its Windows path), the Mod Loader's `winhttp.dll` and `modloaderpath.txt` (the Mod Loader's
+   Windows path, which its Doorstop entry point reads); in the Mod Loader's folder
+   `vtolvrpath.txt` (the game folder's Windows path, where the Mod Manager keeps its choice). A
+   `winhttp.dll` beside a `doorstop_config.ini` of the Mod Loader's is refreshed. A
+   `doorstop_config.ini` that loads anything else, or another `winhttp.dll` without one, is left
+   unchanged, and the launch stops with one session-log line; so does a failed write, except that
+   of `vtolvrpath.txt`, which is only logged. The launch then adds `--doorstop-enabled true` after
+   the game's arguments and `winhttp=n,b` to `WINEDLLOVERRIDES`, for that launch only; the
+   profile is not changed, and plain Play writes and adds nothing. **Mod Manager…** is available
+   when Play is: it closes the environment's idle Steam window first, as Play does, writes the
+   same files (here a failed `vtolvrpath.txt` stops it), then opens the Steam window with
+   `-applaunch 3018410`, so that Steam starts the Mod Manager from its `Manager` folder; the Mod
+   Manager needs the running Steam client.
    While another session runs, Play is unavailable, with one exception: when that session is the
    Steam window of the game's own environment and Steam is neither downloading nor updating
    anything there, Play closes it the way Stop does and then starts the game.

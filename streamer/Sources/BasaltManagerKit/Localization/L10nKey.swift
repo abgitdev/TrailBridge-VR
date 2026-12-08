@@ -47,6 +47,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case modelOpenVRRuntimeInstalled
     case modelAlyxLaunchArguments
     case modelVTOLVRMods
+    case modelVTOLVRModsPrepared
+    case modelVTOLVRModsNotInstalled
+    case modelVTOLVRModsForeignFile
+    case modelVTOLVRModsWriteFailed
+    case modelVTOLVRModsGamePathFailed
     case modelGameFixSeparateEyePasses
     case modelGameFixCaveCraveBootConfig
     case modelGameFixSinglePass
@@ -278,6 +283,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case libraryPlay
     case libraryPlayWithMods
     case libraryPlayWithModsHelp
+    case libraryVTOLVRModManager
+    case libraryVTOLVRModManagerHelp
 
     // MARK: - Stream dashboard
     case streamNoValue

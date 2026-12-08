@@ -687,12 +687,21 @@ private struct ProfileMenuItems: View {
     let present: (LibrarySheet) -> Void
 
     var body: some View {
-        if model.vtolVRModProfiles.contains(profile.name) {
-            Button(L(.libraryPlayWithMods)) {
-                Task { await model.launch(profileName: profile.name, withVTOLVRMods: true) }
+        if let offer = model.vtolVRModOffers[profile.name] {
+            if offer.playWithMods {
+                Button(L(.libraryPlayWithMods)) {
+                    Task { await model.launch(profileName: profile.name, withVTOLVRMods: true) }
+                }
+                .disabled(model.playStart(forProfile: profile.name) == .unavailable || model.isImportingGameFolder)
+                .help(L(.libraryPlayWithModsHelp))
             }
-            .disabled(model.playStart(forProfile: profile.name) == .unavailable || model.isImportingGameFolder)
-            .help(L(.libraryPlayWithModsHelp))
+            if offer.modManager {
+                Button(L(.libraryVTOLVRModManager)) {
+                    Task { await model.openVTOLVRModManager(profileName: profile.name) }
+                }
+                .disabled(model.playStart(forProfile: profile.name) == .unavailable || model.isImportingGameFolder)
+                .help(L(.libraryVTOLVRModManagerHelp))
+            }
             Divider()
         }
         Button(L(.libraryEditProfile)) { present(.edit(profile)) }

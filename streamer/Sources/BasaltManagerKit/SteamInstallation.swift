@@ -91,10 +91,13 @@ public enum SteamInstallation {
     }
 
     /// Only the managed copy is writable. External libraries remain discovery sources.
-    public static func signInCommand(bottle: DiscoveredBottle,
-                                     manager: BottleManager) throws -> BottleLaunchCommand {
+    public static func signInCommand(bottle: DiscoveredBottle, manager: BottleManager,
+                                     launching appID: String? = nil) throws -> BottleLaunchCommand {
         guard let managed = bottle.managed else {
             throw BottleToolError("Copy this bottle into TrailBridge before opening Steam.")
+        }
+        if let appID, appID.isEmpty || !appID.utf8.allSatisfy({ (48...57).contains($0) }) {
+            throw BottleToolError("Steam AppID must contain ASCII digits only.")
         }
         let verified = try manager.loadBottle(managed.name)
         let prefix = URL(fileURLWithPath: verified.prefixPath, isDirectory: true)
@@ -105,7 +108,8 @@ public enum SteamInstallation {
         return try manager.applicationLaunchCommand(
             bottleName: verified.name,
             executable: BottleManager.winePath(for: steam, prefix: prefix),
-            arguments: ["-inhibitbootstrap", "-noverifyfiles", "-no-cef-sandbox"],
+            arguments: ["-inhibitbootstrap", "-noverifyfiles", "-no-cef-sandbox"]
+                + (appID.map { ["-applaunch", $0] } ?? []),
             currentDirectory: steam.deletingLastPathComponent())
     }
 }

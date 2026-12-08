@@ -9,9 +9,12 @@ All notable changes to TrailBridge VR are documented here.
   session lengths.
 - The app removes the `Downloads/OpenComposite` folder that versions up to 0.2.5 downloaded into,
   when it holds only that download. It has not been read since 0.2.6.
-- The VTOL VR card offers Play with Mods when VTOL VR Mod Loader is installed in the same
-  environment. It starts the game inside the session with Doorstop enabled; the Mod Loader's own
-  launch button starts the game outside the session, which leaves the headset black.
+- The VTOL VR card offers Play with Mods when VTOL VR Mod Loader is installed through Steam in the
+  same environment. It puts the Mod Loader's files into the game folder as its Mod Manager would,
+  then starts the game inside the session with Doorstop enabled; plain Play stays unmodded. Mod
+  Manager… has Steam start the Mod Loader's Mod Manager with the game's folder already recorded.
+  The Mod Manager's own Play button starts the game outside the session, which leaves the headset
+  black.
 - The app starts a game's OpenXR launch option before its default one. Gunman Contracts - Stand
   Alone lists both on Steam, and its default option starts the game without VR.
 - OpenVR Support is set up when a verified game that needs it is added to the Library, or at its
