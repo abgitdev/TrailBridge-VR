@@ -9,6 +9,9 @@ All notable changes to TrailBridge VR are documented here.
   session lengths.
 - The app removes the `Downloads/OpenComposite` folder that versions up to 0.2.5 downloaded into,
   when it holds only that download. It has not been read since 0.2.6.
+- The VTOL VR card offers Play with Mods when VTOL VR Mod Loader is installed in the same
+  environment. It starts the game inside the session with Doorstop enabled; the Mod Loader's own
+  launch button starts the game outside the session, which leaves the headset black.
 
 ## 0.2.6 — 2026-12-07
 

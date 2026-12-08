@@ -47,6 +47,7 @@ final class StringsKO: LocalizationTable {
         .modelOpenVRReinstalled: "Steam이 openvr_api.dll을 복원하여 OpenVR 지원을 다시 설치했어요\n",
         .modelOpenVRRuntimeInstalled: "게임이 OpenComposite로 openvr_api.dll을 대체할 때 제공되지 않는 Valve 함수를 호출하므로 OpenComposite를 OpenVR 런타임으로 설치했습니다.\n",
         .modelAlyxLaunchArguments: "Half-Life: Alyx 실행 인수를 추가했습니다: %1$@\n",
+        .modelVTOLVRMods: "VTOL VR Mod Loader 실행 인수를 추가했습니다: %1$@\n",
         .modelGameFixSeparateEyePasses: "%1$@: 오른쪽 눈이 검게 나오지 않도록 두 눈을 각각 따로 그리게 설정했어요 (OpenVRSettings.asset, 원본은 옆에 보관)\n",
         .modelGameFixCaveCraveBootConfig: "%1$@: boot.config에서 그래픽 작업, 네이티브 그래픽 작업 및 HDR을 껐어요 (원본은 옆에 보관)\n",
         .modelGameFixSinglePass: "%1$@: 게임의 원래 설정대로 두 눈을 한 번에 그리도록 되돌렸어요 (OpenVRSettings.asset, 이전 파일은 옆에 보관)\n",
@@ -270,6 +271,8 @@ final class StringsKO: LocalizationTable {
         .libraryPresetCustom: "사용자 지정",
         .libraryStarting: "시작 중…",
         .libraryPlay: "플레이",
+        .libraryPlayWithMods: "모드와 함께 플레이",
+        .libraryPlayWithModsHelp: "VTOL VR Mod Loader에서 선택한 모드와 함께 게임을 실행해요.",
         // MARK: - Stream dashboard
         .streamNoValue: "—",
         .streamHeroLabel: "세션 상태",

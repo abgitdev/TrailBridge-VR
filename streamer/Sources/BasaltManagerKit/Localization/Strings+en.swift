@@ -47,6 +47,7 @@ final class StringsEN: LocalizationTable {
         .modelOpenVRReinstalled: "Steam restored openvr_api.dll; OpenVR support reinstalled\n",
         .modelOpenVRRuntimeInstalled: "OpenComposite was installed as the OpenVR runtime because the game calls Valve functions that OpenComposite cannot provide as openvr_api.dll.\n",
         .modelAlyxLaunchArguments: "Added launch arguments for Half-Life: Alyx: %1$@\n",
+        .modelVTOLVRMods: "Added launch arguments for VTOL VR Mod Loader: %1$@\n",
         .modelGameFixSeparateEyePasses: "%1$@: set to draw each eye in its own pass, so the right eye is not black (OpenVRSettings.asset; the original is kept beside it)\n",
         .modelGameFixCaveCraveBootConfig: "%1$@: disabled graphics jobs, native graphics jobs and HDR in boot.config (the original is kept beside it)\n",
         .modelGameFixSinglePass: "%1$@: set back to drawing both eyes in one pass, as the game ships (OpenVRSettings.asset; the previous file is kept beside it)\n",
@@ -270,6 +271,8 @@ final class StringsEN: LocalizationTable {
         .libraryPresetCustom: "Custom",
         .libraryStarting: "Starting…",
         .libraryPlay: "Play",
+        .libraryPlayWithMods: "Play with Mods",
+        .libraryPlayWithModsHelp: "Starts the game with the mods chosen in VTOL VR Mod Loader.",
         // MARK: - Stream dashboard
         .streamNoValue: "—",
         .streamHeroLabel: "Session status",

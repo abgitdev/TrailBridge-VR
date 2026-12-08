@@ -260,7 +260,10 @@ struct LibraryView: View {
             if model.isImportingGameFolder, sheet == nil { sheet = .addGameFolder }
         }
         .sheet(item: $sheet, onDismiss: {
-            Task { await model.refreshOpenVRBadges() }
+            Task {
+                await model.refreshOpenVRBadges()
+                await model.refreshVTOLVRModProfiles()
+            }
         }) { sheet in
             switch sheet {
             case .importBottle(let bottle):
@@ -523,7 +526,7 @@ private struct SteamGameTile: View {
             }
         } menu: {
             if let profile {
-                ProfileMenuItems(profile: profile, present: present)
+                ProfileMenuItems(profile: profile, model: model, present: present)
                 if card.profiles.count > 1 {
                     Divider()
                     ForEach(card.profiles, id: \.name) { alternative in
@@ -593,7 +596,7 @@ private struct BSManagerInstanceTile: View {
             }
         } menu: {
             if let profile {
-                ProfileMenuItems(profile: profile, present: present)
+                ProfileMenuItems(profile: profile, model: model, present: present)
                 Divider()
             }
             Button(L(.libraryShowInstance)) {
@@ -645,7 +648,7 @@ private struct DetectedGameTile: View {
             }
         } menu: {
             if let profile {
-                ProfileMenuItems(profile: profile, present: present)
+                ProfileMenuItems(profile: profile, model: model, present: present)
             }
             if let executable = game.hostExecutable {
                 if profile != nil { Divider() }
@@ -679,9 +682,18 @@ private func verificationChips(for profile: LaunchProfile?) -> [(text: String, k
 
 private struct ProfileMenuItems: View {
     let profile: LaunchProfile
+    @ObservedObject var model: BasaltAppModel
     let present: (LibrarySheet) -> Void
 
     var body: some View {
+        if model.vtolVRModProfiles.contains(profile.name) {
+            Button(L(.libraryPlayWithMods)) {
+                Task { await model.launch(profileName: profile.name, withVTOLVRMods: true) }
+            }
+            .disabled(model.sessionState.isActive || model.isImportingGameFolder)
+            .help(L(.libraryPlayWithModsHelp))
+            Divider()
+        }
         Button(L(.libraryEditProfile)) { present(.edit(profile)) }
         Button(L(.libraryStreamSettings)) { present(.settings(profile.name)) }
         Button(L(.libraryOpenVRSupport)) { present(.openVR(profile)) }

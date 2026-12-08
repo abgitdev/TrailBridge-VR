@@ -128,6 +128,7 @@ final class BasaltAppModel: ObservableObject {
     @Published private(set) var damagedBottles = [DamagedItem]()
     @Published private(set) var damagedProfiles = [DamagedItem]()
     @Published private(set) var openVRBadges = [String: OpenVRBadgeState]()
+    @Published private(set) var vtolVRModProfiles = Set<String>()
     let qualityRecommendation: StreamQualityRecommendation
     @Published private(set) var games = [DetectedGame]()
     @Published private(set) var discoveredBottles = [DiscoveredBottle]()
@@ -638,6 +639,7 @@ final class BasaltAppModel: ObservableObject {
         }
         if !libraryLoaded { libraryLoaded = true }
         await refreshOpenVRBadges()
+        await refreshVTOLVRModProfiles()
         isBusy = false
     }
 
@@ -669,6 +671,15 @@ final class BasaltAppModel: ObservableObject {
             }, uniquingKeysWith: { first, _ in first })
         }.value
         openVRBadges = badges
+    }
+
+    func refreshVTOLVRModProfiles() async {
+        let manager = manager
+        let names = profiles.map(\.name)
+        let found = await Task.detached(priority: .utility) {
+            Set(names.filter { manager.hasVTOLVRModLoader(profileName: $0) })
+        }.value
+        if found != vtolVRModProfiles { vtolVRModProfiles = found }
     }
 
     @discardableResult
@@ -1374,7 +1385,7 @@ final class BasaltAppModel: ObservableObject {
         }
     }
 
-    func launch(profileName: String) async {
+    func launch(profileName: String, withVTOLVRMods: Bool = false) async {
         guard !sessionState.isActive else { return }
         guard !isImportingGameFolder else { alertMessage = L10n.string(.folderImportPlayBlocked); return }
         let launchID = UUID()
@@ -1654,7 +1665,10 @@ final class BasaltAppModel: ObservableObject {
                         ?? L10n.string(.modelStreamerExitedBeforeReady, String(process.terminationStatus)))
             }
             let command = try manager.profileLaunchCommand(
-                profileName, controlFile: control, frameTrace: frameTrace)
+                profileName, controlFile: control,
+                additionalArguments: withVTOLVRMods ? VTOLVRModLoader.gameArguments : [],
+                additionalDLLOverrides: withVTOLVRMods ? VTOLVRModLoader.dllOverrides : [],
+                frameTrace: frameTrace)
             if !command.droppedEnvironment.isEmpty {
                 appendLog(L10n.string(
                     .modelProfileVariablesDropped, command.droppedEnvironment.joined(separator: ", ")))
@@ -1664,6 +1678,9 @@ final class BasaltAppModel: ObservableObject {
             }
             if !command.addedAlyxArguments.isEmpty {
                 appendLog(L10n.string(.modelAlyxLaunchArguments, command.addedAlyxArguments.joined(separator: " ")))
+            }
+            if withVTOLVRMods {
+                appendLog(L10n.string(.modelVTOLVRMods, VTOLVRModLoader.launchAdditions))
             }
             let game = Process()
             game.executableURL = command.executable

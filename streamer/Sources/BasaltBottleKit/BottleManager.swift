@@ -1489,6 +1489,14 @@ public final class BottleManager: @unchecked Sendable {
             inGameRoot: directory, executable: executable, fileManager: fileManager)
     }
 
+    public func hasVTOLVRModLoader(profileName: String) -> Bool {
+        let root = try? hostGameRoot(profileName: profileName)
+        guard let executable = launchedExecutable(profileName: profileName, gameRoot: root) else {
+            return false
+        }
+        return VTOLVRModLoader.isInstalled(besideGame: executable, fileManager: fileManager)
+    }
+
     /// Call before launch: copies the Mac's own Arial into the profile's
     /// bottle where it is missing (see HostFonts) and returns the Windows
     /// file names copied.
@@ -1918,7 +1926,8 @@ public final class BottleManager: @unchecked Sendable {
 
     public func profileLaunchCommand(
         _ name: String, controlFile: URL,
-        additionalArguments: [String] = [], frameTrace: FrameTraceSession? = nil
+        additionalArguments: [String] = [], additionalDLLOverrides: [String] = [],
+        frameTrace: FrameTraceSession? = nil
     ) throws -> BottleLaunchCommand {
         let profile = try loadProfile(name)
         let bottle = try loadBottle(profile.bottleName)
@@ -1929,7 +1938,12 @@ public final class BottleManager: @unchecked Sendable {
             throw BottleToolError(
                 "Runtime control file does not exist; start basalt-streamer --wired --runtime <path> first")
         }
-        let (profileEnvironment, dropped) = Self.withoutLoaderVariables(profile.environment)
+        let (keptEnvironment, dropped) = Self.withoutLoaderVariables(profile.environment)
+        var profileEnvironment = keptEnvironment
+        if !additionalDLLOverrides.isEmpty {
+            profileEnvironment["WINEDLLOVERRIDES"] = ([profileEnvironment["WINEDLLOVERRIDES"]]
+                .compactMap { $0 }.filter { !$0.isEmpty } + additionalDLLOverrides).joined(separator: ";")
+        }
         var environment = try workspaceEnvironment(for: bottle, extra: profileEnvironment)
         var windowsExecutable = profile.executable
         var profileArguments = profile.arguments

@@ -73,7 +73,11 @@ shows the session state with a Stop button.
    and optional audio input. When audio is enabled, the streamer temporarily routes default
    application output to that loopback and restores the prior output on shutdown. Once the
    authenticated runtime control file exists, the app asks `BasaltBottleKit` for a fully validated
-   Wine launch command and owns that child process too.
+   Wine launch command and owns that child process too. When the game folder of a VTOL VR profile
+   (`VTOLVR.exe`) holds the Unity Doorstop files that VTOL VR Mod Loader puts there
+   (`winhttp.dll` and `doorstop_config.ini`), the card's **More actions** menu (⋯) also offers **Play with Mods**:
+   the same launch with `--doorstop-enabled true` after the game's arguments and `winhttp=n,b`
+   added to `WINEDLLOVERRIDES`, for that launch only; the profile is not changed.
 6. **Stream** shows the session state, the effective stream settings for the selected game, the
    latest Quest FPS, actual wire Mbps, and input-to-display latency with bounded sparkline history
    and average/min/max, and the raw session log (copyable, and clearable between sessions). Stopping the session terminates both children;
