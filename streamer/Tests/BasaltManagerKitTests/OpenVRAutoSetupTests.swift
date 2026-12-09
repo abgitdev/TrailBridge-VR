@@ -56,14 +56,14 @@ final class OpenVRAutoSetupTests: XCTestCase {
         let (manager, dll) = try fixture(appID: Self.electrician)
         try peDLL(marker: 1).write(to: dll)
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testLeavesAGameOutsideTheCatalogAlone() throws {
         let (manager, dll) = try fixture(appID: "424242")
         try peDLL(marker: 1).write(to: dll)
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testLeavesAGameThatUsesItsOwnOpenXRAlone() throws {
@@ -76,7 +76,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         try Data("xrsdk-pre-init-library=UnityOpenXR\n".utf8)
             .write(to: data.appendingPathComponent("boot.config"))
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testLeavesAGameWithTwoOpenVRDLLsAlone() throws {
@@ -88,7 +88,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         try peDLL(marker: 1).write(to: dll)
         try peDLL(marker: 2).write(to: second)
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
         XCTAssertEqual(try Data(contentsOf: second), peDLL(marker: 2))
         XCTAssertFalse(FileManager.default.fileExists(atPath: second.appendingPathExtension("basalt-original").path))
     }
@@ -147,7 +147,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         try manager.saveProfile(profile)
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testLeavesAProfileWithoutAGameFolderAlone() throws {
@@ -157,7 +157,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         profile.gameRoot = nil
         try manager.saveProfile(profile)
         XCTAssertNil(try autoSetup(manager))
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testPlayRespectsOpenVRSupportTurnedOffUntilItIsTurnedOnByHand() throws {
@@ -208,7 +208,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
             let (manager, dll) = try fixture(appID: appID)
             try peDLL(marker: 1).write(to: dll)
             XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager), .nothing)
-            try assertUntouched(dll, manager: manager)
+            try assertUntouched(dll)
         }
         let (manager, dll) = try fixture(appID: Self.vtolVR)
         try peDLL(marker: 1).write(to: dll)
@@ -218,7 +218,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
         try Data("xrsdk-pre-init-library=UnityOpenXR\n".utf8).write(to: data.appendingPathComponent("boot.config"))
         XCTAssertEqual(OpenVRAutoSetup.afterAdding(try manager.loadProfile("game"), manager: manager), .nothing)
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     func testAFailedSetupWhileAddingKeepsTheProfileAndLeavesItToPlay() throws {
@@ -230,7 +230,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
             return XCTFail("expected a failure")
         }
         XCTAssertEqual(try manager.loadProfile("game"), profile)
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
         XCTAssertEqual(try OpenVRBadgeState.inspect(profileName: "game", manager: manager), .needsSetup)
     }
 
@@ -241,7 +241,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         profile.openVRSupportTurnedOff = true
         try manager.saveProfile(profile)
         XCTAssertEqual(OpenVRAutoSetup.afterAdding(profile, manager: manager), .nothing)
-        try assertUntouched(dll, manager: manager)
+        try assertUntouched(dll)
     }
 
     private func autoSetup(_ manager: BottleManager) throws -> OpenVRAutoSetup.Outcome? {
@@ -307,8 +307,7 @@ final class OpenVRAutoSetupTests: XCTestCase {
         return bytes
     }
 
-    private func assertUntouched(_ dll: URL, manager: BottleManager,
-                                 file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertUntouched(_ dll: URL, file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(try Data(contentsOf: dll), peDLL(marker: 1), file: file, line: line)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dll.appendingPathExtension("basalt-original").path),
                        file: file, line: line)
