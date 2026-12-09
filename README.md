@@ -107,13 +107,13 @@ A later update from a game's developer can stop the game from starting or change
 |---|---|---|
 | BRUTALISTICK VR | OpenComposite (OpenVR) | |
 | Blood Trail | OpenComposite (OpenVR) | Walking direction follows the controller setting; running is not available on controllers. |
-| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR keeps the game's single pass for both eyes and lets the Direct3D 11 layer report render-target array indices from any shader; one pass per eye would draw the clouds over the cockpit. For mods, install VTOL VR Mod Loader through Steam in the same environment and subscribe to mods on its Steam Workshop. The game card's More actions menu (⋯) then offers Mod Manager…, which has Steam start the Mod Loader's Mod Manager with the game's folder already recorded, to mark the mods that load on start, and Play with Mods, which copies the Mod Loader's files into the game folder and starts the game with them. Close the Mod Manager and use Play with Mods: the Mod Manager's own Play button starts the game outside the session. This is meant for players who already use the Mod Loader: in the game, mods are loaded from the Mods page of the main menu, and which mods work, what they need and how they are set up is up to the Mod Loader and each mod. |
+| VTOL VR | OpenComposite (OpenVR) | TrailBridge VR keeps the game's single pass for both eyes and lets the Direct3D 11 layer report render-target array indices from any shader; one pass per eye would draw the clouds over the cockpit. For mods, see [Mods for VTOL VR](#mods-for-vtol-vr). |
 | BONELAB | The game's own OpenXR | |
-| Blade & Sorcery | OpenComposite (OpenVR) | |
+| Blade & Sorcery | OpenComposite (OpenVR) | Needs TrailBridge VR 0.2.7 or later for the game's current Steam version. |
 | Electrician Simulator VR | The game's own OpenXR | Its intro video needs GStreamer, which the Setup page checks for. |
 | Tactical Assault VR | The game's own OpenXR | |
 | The Elder Scrolls V: Skyrim VR | OpenComposite (OpenVR) | |
-| Gunman Contracts - Stand Alone | The game's own OpenXR | |
+| Gunman Contracts - Stand Alone | The game's own OpenXR | Needs TrailBridge VR 0.2.7 or later for the game's current Steam version. |
 | Beat Saber | The game's own OpenXR | |
 | SUPERHOT VR | The game's own OpenXR | Needs TrailBridge VR 0.2.6 or later for the game's current Steam version. |
 | GERONIMO | The game's own OpenXR | Needs TrailBridge VR 0.2.4 or later. On the first launch its Visual C++ setup window may open behind other windows. |
@@ -124,7 +124,7 @@ A later update from a game's developer can stop the game from starting or change
 | Fruit Ninja VR 2 | OpenComposite (OpenVR) | |
 | Voxel Project VR | The game's own OpenXR | |
 | The Thrill of the Fight - VR Boxing | OpenComposite (OpenVR) | TrailBridge VR switches the game to one render pass per eye; without it the right eye stays black. Needs TrailBridge VR 0.2.4 or later. |
-| Half-Life: Alyx | OpenComposite (OpenVR) | Turn on OpenVR support for the game; TrailBridge VR sets OpenComposite up as its OpenVR runtime and adds the VR launch arguments. Needs TrailBridge VR 0.2.6 or later for the game's current Steam version. |
+| Half-Life: Alyx | OpenComposite (OpenVR) | TrailBridge VR sets up OpenVR support itself, with OpenComposite as the game's OpenVR runtime, and adds the VR launch arguments. Needs TrailBridge VR 0.2.6 or later for the game's current Steam version. |
 | Arizona Sunshine® VR 2 | OpenComposite (OpenVR) | |
 | Arizona Sunshine® VR Remake | OpenComposite (OpenVR) | |
 | Gun Club VR | OpenComposite (OpenVR) | Needs TrailBridge VR 0.2.6 or later. |
@@ -135,6 +135,25 @@ A later update from a game's developer can stop the game from starting or change
 
 Not tested: Macs with 8 GB or 16 GB of memory, other Mac models and other headsets. TrailBridge
 VR does not promise stable operation on them. Other games may work but are not verified.
+
+## Mods for VTOL VR
+
+TrailBridge VR can start VTOL VR with the mods of [VTOL VR Mod Loader](https://store.steampowered.com/app/3018410/),
+a free tool on Steam. This is meant for players who already use the Mod Loader: which mods work and
+what they need is up to the Mod Loader and each mod, and some mods need the game's DLC.
+
+1. In TrailBridge VR open **Steam**, and on the row of VTOL VR's environment click **Open Steam and
+   Sign In**.
+2. In the Steam window, install **VTOL VR Mod Loader**, then open its **Workshop** and subscribe to
+   the mods you want (the Mod Loader's Workshop, not VTOL VR's own).
+3. Wait until Steam has downloaded everything, then click **Close Steam** in TrailBridge VR.
+4. In the **Library**, open the VTOL VR card's **More actions** menu (⋯) and choose **Play with
+   Mods**.
+5. In the game's main menu open **Mods**, select a mod and press **Load**.
+
+Plain **Play** starts the game without mods. **Mod Manager…** in the same menu opens the Mod
+Loader's own window, where mods can be marked to load at every start. Do not use its own Play
+button: it starts the game outside TrailBridge VR and leaves the headset black.
 
 ## Install
 
